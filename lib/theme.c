@@ -155,6 +155,8 @@ static FILE *first_theme(void)
 static SxApp *LOADING;
 int sx_desktop_theme(Display *dpy, int screen, char *out, size_t n);
 
+static char LOOK_THEME[64] = "mars";      /* look = own: "theme = …", when there's no theme file yet */
+
 int sx_look_follows_desktop(void)
 {
     char path[1024], line[256];
@@ -166,8 +168,11 @@ int sx_look_follows_desktop(void)
         if (!eq || *l == '#')
             continue;
         *eq = 0;
-        if (!strcmp(sx_trim(l), "look"))
-            desktop = strcmp(sx_trim(eq + 1), "own") != 0;
+        char *k = sx_trim(l), *v = sx_trim(eq + 1);
+        if (!strcmp(k, "look"))
+            desktop = strcmp(v, "own") != 0;
+        else if (!strcmp(k, "theme") && *v && !strchr(v, '/'))
+            snprintf(LOOK_THEME, sizeof LOOK_THEME, "%s", v);
     }
     if (f)
         fclose(f);
@@ -188,6 +193,15 @@ static FILE *theme_file(void)
     }
 #endif
     FILE *f = fopen(theme_path(path, sizeof path), "r");
+#ifdef AICOVE_STANDALONE
+    if (!f && errno == ENOENT) {        /* own, but no theme file yet: the one look names */
+        char dir[1024], named[1200];
+        sx_themes_system_dir(dir, sizeof dir);
+        snprintf(named, sizeof named, "%s/%s", dir, LOOK_THEME);
+        if ((f = fopen(named, "r")))
+            return f;
+    }
+#endif
     return f || errno != ENOENT ? f : first_theme();
 }
 
