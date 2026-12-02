@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AIcove
+GenericName=AI chat
+Comment=Chat, write and work with your personas on your own models
+Exec=aicove
+Icon=aicove
+Categories=Utility;
+Terminal=false

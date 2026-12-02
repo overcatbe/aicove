@@ -1,0 +1,11 @@
+/* libslynx's public face: what programs may use. Everything else stays inside the library. */
+{
+    global:
+        sx_*;       /* the toolkit */
+        SX_*;       /* its tables (categories, colour harmonies) */
+        hw_*;       /* sysinfo.c: hardware, live meters, processes */
+        gpu_*;      /* gpu.c */
+        nsvg*;      /* nanosvg, the SVG reader inside (slynxsvg uses it directly) */
+    local:
+        *;
+};

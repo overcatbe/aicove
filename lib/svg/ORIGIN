@@ -1,0 +1,17 @@
+slynx's SVG reader and rasteriser (svg.h, svgrast.h), part of libslynx.
+
+It grew from nanosvg by Mikko Mononen (zlib licence; his notice stays at the top of both files,
+as the licence asks): upstream commit cb0ae5 of 2023-10-24, as SlackBuilds' package
+nanosvg-20231024_cb0ae5 installs it. Upstream is no longer maintained; slynx maintains this one.
+Every change slynx makes is marked "slynx:" in the code and listed here.
+
+Changes:
+- renamed nanosvg.h → svg.h, nanosvgrast.h → svgrast.h; svgrast.h includes "svg.h"
+- currentColor for fill and stroke, and the "color" property it comes from (NSVGattrib
+  currentColor, fillCurrent, strokeCurrent; resolved when a shape is made)
+- simple style sheets: <style> (also inside <defs>) and class="…" with plain class selectors
+  (".a, .b { … }"); others are passed over
+- nsvgSetUserCSS: our own style sheet, after the file's, so the theme's colours win
+- gradient stops: stop-color="currentColor" (with a class on the stop: theme colours in gradients);
+  a stop's attributes are its own (pushed and popped), not left on what's around it
+- vector-effect="non-scaling-stroke": the line keeps its width in pixels at any size (NSVGshape.strokeWidthPx)

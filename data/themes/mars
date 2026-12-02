@@ -1,0 +1,37 @@
+# mars: a slynx theme that comes with slynx; dark, cyan on deep plum, the desktop a gradient from
+# rust red into violet. The one a new user starts with.
+# slynxsys → Appearance → Themes uses it; Edit makes your own from it.
+
+theme-name      = mars
+theme-mode      = custom
+theme-tone      = dark
+theme-base      = #00f1ff
+theme-harmony   = tetradic
+theme-tint      = 3
+theme-depth     = 38
+
+# the desktop behind all windows
+desktop-mode    = gradient
+desktop         = #772722
+desktop-to      = #351c49
+
+# the colours
+background      = #1b1520
+surface         = #261e2c
+background-dark = #140f17
+border          = #362d3e
+foreground      = #e6e3e8
+dim             = #9f94a8
+disabled        = #5c5661
+accent          = #00f1ff
+focus           = #ff0e00
+danger          = #e25950
+ok              = #51b85f
+
+# corners
+radius          = 3
+
+# GTK programs: Breeze shapes, slynx colours on top; slynx's own icons
+gtk-theme       = Breeze-Dark
+icons-ours-only = on
+window-icons    = on

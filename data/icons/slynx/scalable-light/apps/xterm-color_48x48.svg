@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- slynx icon, drawn by tools/icons/draw.py (docs/icons.md) -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="29" y2="29">
+      <stop offset="0" class="slynx-1" stop-color="currentColor"/>
+      <stop offset="1" class="slynx-2" stop-color="currentColor"/>
+    </linearGradient>
+  </defs>
+  <path d="M3 6 H29 V26 H3 Z M3 10 H29 M8 15 L12 18 L8 21 M14 22 H20" fill="none" stroke="url(#g)" stroke-width="1.0" stroke-linejoin="miter" stroke-linecap="square" stroke-miterlimit="10"/>
+  <path d="M5.75 9.25 L5.75 9.25 L5.75 9.12 L6.69 8.00 L5.75 6.88 L5.75 6.75 L6.25 6.75 L7.00 7.64 L7.74 6.75 L8.24 6.75 L8.24 6.88 L7.30 8.00 L8.24 9.12 L8.24 9.25 L7.74 9.25 L6.99 8.36 L6.25 9.25 L5.75 9.25 Z" fill="url(#g)" stroke="none"/>
+</svg>

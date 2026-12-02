@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- slynx letter: Orbitron Bold (SIL OFL), filled, drawn by tools/icons/draw.py -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="29" y2="29">
+      <stop offset="0" class="slynx-1" stop-color="currentColor"/>
+      <stop offset="1" class="slynx-2" stop-color="currentColor"/>
+    </linearGradient>
+  </defs>
+  <path d="M8.00 24.00 L8.00 11.09 Q8.00 10.24 8.42 9.54 Q8.84 8.84 9.54 8.42 Q10.24 8.00 11.09 8.00 L20.89 8.00 Q21.73 8.00 22.44 8.42 Q23.16 8.84 23.58 9.54 Q24.00 10.24 24.00 11.09 L24.00 24.00 L21.04 24.00 L21.04 18.62 L10.93 18.62 L10.93 24.00 L8.00 24.00 L8.00 24.00 Z M10.93 15.69 L21.04 15.69 L21.04 11.22 Q21.04 11.11 20.96 11.03 Q20.87 10.96 20.76 10.96 L11.20 10.96 Q11.09 10.96 11.01 11.03 Q10.93 11.11 10.93 11.22 L10.93 15.69 L10.93 15.69 Z" fill="url(#g)" stroke="none"/>
+</svg>

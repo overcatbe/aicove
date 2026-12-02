@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- slynx icon, drawn by tools/icons/draw.py (docs/icons.md) -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="29" y2="29">
+      <stop offset="0" class="slynx-1" stop-color="currentColor"/>
+      <stop offset="1" class="slynx-2" stop-color="currentColor"/>
+    </linearGradient>
+  </defs>
+  <path d="M7 3 H19 L25 9 V29 H7 Z M19 3 V9 H25" fill="none" stroke="url(#g)" stroke-width="1.5" stroke-linejoin="miter" stroke-linecap="square" stroke-miterlimit="10"/>
+  <path d="M15.34 25.00 Q15.06 25.00 14.82 24.85 Q14.58 24.71 14.43 24.47 Q14.29 24.24 14.29 23.95 L14.29 22.85 L13.97 22.66 L13.97 21.75 L14.29 21.57 L14.29 20.55 Q14.29 20.26 14.43 20.02 Q14.58 19.78 14.82 19.64 Q15.06 19.50 15.34 19.50 L15.76 19.50 L15.76 20.50 L15.38 20.50 Q15.34 20.50 15.32 20.53 Q15.29 20.55 15.29 20.59 L15.29 21.85 L14.85 22.20 L15.29 22.56 L15.29 23.91 Q15.29 23.95 15.32 23.97 Q15.34 24.00 15.38 24.00 L15.76 24.00 L15.76 25.00 L15.34 25.00 L15.34 25.00 Z M16.39 25.00 L16.39 25.00 L16.39 24.00 L16.76 24.00 Q16.80 24.00 16.83 23.97 Q16.86 23.95 16.86 23.91 L16.86 22.57 L17.29 22.21 L16.86 21.85 L16.86 20.59 Q16.86 20.55 16.83 20.53 Q16.80 20.50 16.76 20.50 L16.39 20.50 L16.39 19.50 L16.80 19.50 Q17.09 19.50 17.33 19.64 Q17.57 19.78 17.71 20.02 Q17.86 20.26 17.86 20.55 L17.86 21.56 L18.18 21.75 L18.18 22.65 L17.86 22.85 L17.86 23.95 Q17.86 24.24 17.71 24.47 Q17.57 24.71 17.33 24.85 Q17.08 25.00 16.80 25.00 L16.39 25.00 Z" fill="url(#g)" stroke="none"/>
+</svg>
