@@ -12,6 +12,8 @@ Written in C on X11. One small program, nothing else to install. It looks like y
 the colours and font of your GTK theme (XFCE, MATE, Cinnamon, GNOME …), of KDE Plasma, or of
 slynx.
 
+<p align="center"><img src="assets/screenshot.png" alt="AIcove: a chat with Buddy, a picture of a sunset on Mars" width="700"></p>
+
 > **AIcove 1.0 is a new program in C.** The Python version (PyQt6, up to 0.3) is no longer
 > supported; its code stays in the [`python-final`](https://github.com/overcatbe/aicove/tree/python-final)
 > branch. Your personas and stories open in the new one as they are: see
