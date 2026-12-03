@@ -59,14 +59,14 @@ aicove_sources = [
   'src/aicove/talk.c', 'src/aicove/suggest.c', 'src/aicove/memory.c', 'src/aicove/memwin.c', 'src/aicove/chooser.c',
   'src/settings/form.c', 'src/settings/dialog.c', 'src/settings/llama.c', 'src/settings/tools.c',
   'src/settings/remote.c', 'src/settings/ports.c', 'src/settings/tooldlg.c',
-  'src/settings/pages/models.c', 'src/settings/pages/aihelp.c', 'src/settings/pages/look.c',
+  'src/settings/pages/models.c', 'src/settings/pages/aihelp.c', 'src/settings/pages/machines.c',
   'src/settings/window.c', 'src/settings/bind.c',
 ]
 executable('aicove', aicove_sources, dependencies : toolkit_dep, install : true)
 
-install_data('data/themes/mars', 'data/themes/sunny', 'data/themes/slynx', install_dir : datadir / 'themes')
 install_subdir('data/personas', install_dir : datadir)
 install_subdir('data/icons/slynx', install_dir : datadir / 'icons')
 install_data('data/applications/aicove.desktop', install_dir : get_option('datadir') / 'applications')
 # its icon for menus everywhere (hicolor: the theme every icon theme falls back to)
 install_data('data/aicove.svg', install_dir : get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
+install_man('data/aicove.1')

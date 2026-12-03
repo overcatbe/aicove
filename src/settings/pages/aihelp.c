@@ -14,6 +14,7 @@
 #include "../sys.h"
 #include "../ports.h"
 #include "../tools.h"
+#include "../remote.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +53,7 @@ static const Kind SEARCH = {
 };
 
 typedef struct {
+    int remote;                     /* index into R (another machine's), or -1 */
     int tool;                       /* index into T, or -1: something found on a port */
     int port;
     const char *name;
@@ -65,6 +67,8 @@ static struct {
     int nt;
     Item it[MAXR];
     int n, picked;
+    RemoteItem r[REMOTE_MAX];       /* the other machines' of this kind (Settings → Machines) */
+    int nr;
     char text[MAXR][300];
     const char *rows[MAXR];
     int act[MAXR][2];           /* what each row's icons do (K_*) */
@@ -121,6 +125,7 @@ static void fill(void)
     for (int i = 0; i < P.nt && P.n < MAXR; i++)
         if (mine(&P.t[i])) {
             Item *x = &P.it[P.n];
+            x->remote = -1;
             x->tool = i;
             int st = tool_state(&P.t[i]);
             running += st == TOOL_RUNNING;
@@ -143,9 +148,10 @@ static void fill(void)
             if (P.it[i].tool >= 0 && strstr(P.t[P.it[i].tool].address, want) &&
                 tool_state(&P.t[P.it[i].tool]) == TOOL_RUNNING)
                 ours = 1;
-        if (!listens || ours)
+        if (!listens || ours || remote_tunnel(port, NULL, 0, NULL, 0))   /* a tunnel: listed as that machine's */
             continue;
         Item *x = &P.it[P.n];
+        x->remote = -1;
         x->tool = -1;
         x->port = port;
         x->name = P.k->known[k].name;
@@ -153,6 +159,31 @@ static void fill(void)
         /* TRANSLATORS: a list row; the tabs separate its columns, keep them */
         snprintf(P.text[P.n], sizeof P.text[0], _("● %s\trunning\thttp://127.0.0.1:%d\tstarted by another program"),
                  _(x->name), port);
+        P.rows[P.n] = P.text[P.n];
+        P.n++;
+    }
+    /* the other machines': started there, used here through a tunnel */
+    static RemoteItem all[REMOTE_MAX];
+    int na = remote_known(all, REMOTE_MAX);
+    P.nr = 0;
+    for (int i = 0; i < na && P.n < MAXR; i++) {
+        int is = 0;
+        for (int k = 0; k < 4 && P.k->prefixes[k] && !is; k++)
+            is = !strncmp(all[i].id, P.k->prefixes[k], strlen(P.k->prefixes[k]));
+        if (!is || all[i].kind == RK_MODEL || !all[i].present)
+            continue;
+        RemoteItem *r = &P.r[P.nr];
+        *r = all[i];
+        Item *x = &P.it[P.n];
+        x->remote = P.nr++;
+        x->tool = -1;
+        x->port = r->port;
+        int runs = remote_runs(r), up = remote_available(r->host);
+        running += runs;
+        /* TRANSLATORS: a list row; the tabs separate its columns, keep them */
+        snprintf(P.text[P.n], sizeof P.text[0], "%s %.100s\t%s\t🖥 %s\t%s", runs ? "●" : " ", r->name,
+                 runs ? _("running there") : _("stopped"), r->host,
+                 up ? _("on another machine, used here through ssh") : _("that machine doesn't answer"));
         P.rows[P.n] = P.text[P.n];
         P.n++;
     }
@@ -170,7 +201,12 @@ static void fill(void)
     sx_list_set_items(P.list, P.rows, P.n, P.picked < P.n ? P.picked : -1);
     for (int i = 0; i < P.n; i++) {
         Item *x = &P.it[i];
-        if (x->tool >= 0) {
+        if (x->remote >= 0) {
+            RemoteItem *r = &P.r[x->remote];
+            int k[1] = { remote_runs(r) ? K_STOP : K_START };
+            if (remote_available(r->host))
+                row_icons(i, k, 1);
+        } else if (x->tool >= 0) {
             int st = tool_state(&P.t[x->tool]);
             int k[2] = { st == TOOL_RUNNING || st == TOOL_STARTING ? K_STOP : K_START, K_OPEN };
             row_icons(i, k, 2);
@@ -191,7 +227,15 @@ static void on_action(SxWidget *w, int row, int act, void *d)
     Item *x = &P.it[row];
     int kind = P.act[row][act];
     char msg[400] = "";
-    if (x->tool >= 0) {
+    if (x->remote >= 0) {
+        RemoteItem *r = &P.r[x->remote];
+        if (kind == K_START) {
+            sys_status(_("Starting it there …"));
+            remote_start(r, msg, sizeof msg);
+        } else if (kind == K_STOP) {
+            remote_stop_port(r->port, msg, sizeof msg);
+        }
+    } else if (x->tool >= 0) {
         Tool *t = &P.t[x->tool];
         if (kind == K_START)
             tool_start(P.t, P.nt, t, msg, sizeof msg);

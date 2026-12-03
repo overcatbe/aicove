@@ -18,6 +18,7 @@
 #define _GNU_SOURCE
 #include "../sys.h"
 #include "../llama.h"
+#include "../remote.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -55,10 +56,13 @@ static struct {
     Launcher l[MAXL];
     int nl;
     SxWidget *head, *stop, *find, *list, *title, *desc, *downloads;
-    int idx_kind[MAXL + MAXF + MAXO], idx[MAXL + MAXF + MAXO], n_rows, picked;
-    int act[MAXL + MAXF + MAXO][3]; /* what each row's icons do (M_*) */
-    char text[MAXL + MAXF + MAXO][400];
-    const char *rows[MAXL + MAXF + MAXO];
+    int idx_kind[MAXL + MAXF + MAXO + REMOTE_MAX], idx[MAXL + MAXF + MAXO + REMOTE_MAX], n_rows, picked;
+    int act[MAXL + MAXF + MAXO + REMOTE_MAX][3]; /* what each row's icons do (M_*) */
+    char text[MAXL + MAXF + MAXO + REMOTE_MAX][400];
+    const char *rows[MAXL + MAXF + MAXO + REMOTE_MAX];
+    /* the other machines' (Settings → Machines), as last asked */
+    RemoteItem r[REMOTE_MAX];
+    int nr;
     /* Ollama */
     Oll o[MAXO];
     int no;
@@ -190,7 +194,7 @@ static void find_llama(void)
 }
 
 /* ---- filling ---- */
-enum { K_LAUNCHER, K_FILE, K_OLLAMA };
+enum { K_LAUNCHER, K_FILE, K_OLLAMA, K_REMOTE };
 
 /* a row's icons: ▶ or ■, ⚙ (a launcher's settings) or + (a new launcher for a
  * bare file), 🗑 (asks first, saying what goes) */
@@ -278,6 +282,23 @@ static void fill(void)
         snprintf(P.text[k], sizeof P.text[0], "%s%s\t%s\tOllama%s", P.o[i].loaded ? "● " : "", P.o[i].name,
                  P.o[i].size, P.o[i].loaded ? _(", loaded") : "");
     }
+    /* the other machines' models: run there, used here through a tunnel */
+    static RemoteItem all[REMOTE_MAX];
+    int na = remote_known(all, REMOTE_MAX), remote_runs_now = -1;
+    P.nr = 0;
+    for (int i = 0; i < na; i++)
+        if (all[i].kind == RK_MODEL && all[i].present)
+            P.r[P.nr++] = all[i];
+    for (int i = 0; i < P.nr; i++) {
+        RemoteItem *x = &P.r[i];
+        int k = P.n_rows++, runs = remote_runs(x), up = remote_available(x->host);
+        if (runs)
+            remote_runs_now = i;
+        P.idx_kind[k] = K_REMOTE, P.idx[k] = i;
+        snprintf(P.text[k], sizeof P.text[0], "%s%.100s%s	🖥 %s	%s", runs ? "● " : "", x->name,
+                 x->eyes ? "  👁" : "", x->host,
+                 runs ? _("running there") : up ? _("on another machine") : _("that machine doesn't answer"));
+    }
     for (int k = 0; k < P.n_rows; k++)
         P.rows[k] = P.text[k];
     form_show_group(P.form, G_NONE, P.n_rows == 0);
@@ -287,7 +308,9 @@ static void fill(void)
     int loaded = 0;
     for (int i = 0; i < P.no; i++)
         loaded += P.o[i].loaded;
-    if (P.llama_pid && rl >= 0)
+    if (remote_runs_now >= 0)
+        snprintf(h, sizeof h, _("%s runs on %s"), P.r[remote_runs_now].name, P.r[remote_runs_now].host);
+    else if (P.llama_pid && rl >= 0)
         snprintf(h, sizeof h, _("llama-server runs: %s"), P.l[rl].name);
     else if (P.llama_pid)
         snprintf(h, sizeof h, _("llama-server runs: %s"), strrchr(P.running_model, '/') ? strrchr(P.running_model, '/') + 1
@@ -298,7 +321,7 @@ static void fill(void)
     else
         snprintf(h, sizeof h, "%s", _("Nothing runs."));
     sx_para_set(P.head, h);
-    sx_widget_disable(P.stop, P.llama_pid == 0);
+    sx_widget_disable(P.stop, P.llama_pid == 0 && remote_runs_now < 0);
     show_downloads();
     /* each row's icons */
     for (int k = 0; k < P.n_rows; k++) {
@@ -306,6 +329,9 @@ static void fill(void)
         if (kind == K_LAUNCHER) {
             if (!*P.l[i].host)          /* another machine's: listed, nothing to start or set here */
                 a[n++] = i == rl ? M_STOP : M_START, a[n++] = M_SETTINGS, a[n++] = M_DELETE;
+        } else if (kind == K_REMOTE) {
+            if (remote_available(P.r[i].host))
+                a[n++] = remote_runs(&P.r[i]) ? M_STOP : M_START;
         } else if (kind == K_FILE) {
             int runs = *P.running_model && !strcmp(P.running_model, P.f[i].path);
             if (*P.llama_server)
@@ -406,7 +432,10 @@ static void on_button(SxWidget *w, void *d)
     }
     if (w == P.stop) {
         char m[300];
-        llama_stop(m, sizeof m);
+        if (remote_tunnel(LLAMA_PORT, NULL, 0, NULL, 0))   /* another machine's, through the tunnel */
+            remote_stop_port(LLAMA_PORT, m, sizeof m);
+        else
+            llama_stop(m, sizeof m);
         sys_status(m);
         fill();
         return;
@@ -533,7 +562,12 @@ static void on_action(SxWidget *w, int row, int act, void *data)
         ask_delete(kind, i);
         break;
     case M_START:
-        if (kind == K_LAUNCHER || kind == K_FILE) {
+        if (kind == K_REMOTE) {
+            char m[600];
+            sys_status(_("Starting it there …"));
+            remote_start(&P.r[i], m, sizeof m);
+            sys_status(m);
+        } else if (kind == K_LAUNCHER || kind == K_FILE) {
             char m[600];
             if (kind == K_LAUNCHER)
                 llama_start(&P.l[i], m, sizeof m);
@@ -551,7 +585,11 @@ static void on_action(SxWidget *w, int row, int act, void *data)
         }
         break;
     case M_STOP:
-        if (kind == K_FILE || kind == K_LAUNCHER) {
+        if (kind == K_REMOTE) {
+            char m[300];
+            remote_stop_port(P.r[i].port, m, sizeof m);
+            sys_status(m);
+        } else if (kind == K_FILE || kind == K_LAUNCHER) {
             char m[300];
             llama_stop(m, sizeof m);
             sys_status(m);
@@ -1384,14 +1422,23 @@ static void build(SysForm *f)
     form_fill(f, P.list, 200, 20);      /* what each one is: its columns; what to do: its icons */
     form_group(f, 0);
     form_gap(f);
-    form_setting_path(f, N_("Models folder"), "ai", "models-dir", N_("~/models: where downloads go, searched first"),
-                      "~/models", 0);
-    form_setting_path(f, N_("llama-server"), "ai", "llama-server", N_("empty: the one in your PATH"), "", 1);
+    /* empty: what AIcove found by itself, shown in the field */
+    static char found_dir[1200], found_server[1200];
+    char fp[1024];
+    if (llama_found_models_dir(fp, sizeof fp))
+        snprintf(found_dir, sizeof found_dir, _("empty: %s (found)"), fp);
+    else
+        snprintf(found_dir, sizeof found_dir, "%s", _("~/models: where downloads go, searched first"));
+    if (sx_which("llama-server", fp, sizeof fp) || llama_found_server(fp, sizeof fp))
+        snprintf(found_server, sizeof found_server, _("empty: %s (found)"), fp);
+    else
+        snprintf(found_server, sizeof found_server, "%s", _("not found: install llama.cpp, or choose it"));
+    form_setting_path(f, N_("Models folder"), "ai", "models-dir", found_dir, "", 0);
+    form_setting_path(f, N_("llama-server"), "ai", "llama-server", found_server, "", 1);
     static const char *const IDLE[] = { "5", "10", "30", "60", "never" },
                              *const IDLE_N[] = { N_("after 5 minutes"), N_("after 10 minutes"), N_("after 30 minutes"),
                                                  N_("after an hour"), N_("never") };
     form_setting_choice(f, N_("Stop a model nobody uses"), "ai", "idle-stop", IDLE, IDLE_N, 5, "10");
-    form_setting_text(f, N_("Other machines"), "ai", "machines", N_("box, laptop: names from ~/.ssh/config"), "");
 }
 
 const SysPage page_models = {

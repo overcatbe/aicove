@@ -700,7 +700,7 @@ static void ask_machines(void)
     for (int i = 0; i < n; i++) {
         char *argv[8], buf[300], *host = strdup(hosts[i]);
         remote_ask_argv(hosts[i], argv, buf, sizeof buf);
-        if (host && sx_run_async(A.app, argv, NULL, NULL, SX_RUN_QUIET, machine_answered, host) < 0)
+        if (host && sx_run_async(A.app, argv, NULL, NULL, SX_RUN_STDERR, machine_answered, host) < 0)
             free(host);
     }
 }

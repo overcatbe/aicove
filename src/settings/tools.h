@@ -19,6 +19,7 @@ typedef struct {
     int n_buttons;
     char not_with[256];             /* other tools stopped before this one starts */
     char extra[2048];               /* lines we don't know: kept as they are */
+    char remote[64];                /* another machine's helper (remote.c): started there, a tunnel here */
 } Tool;
 
 enum { TOOL_UNKNOWN, TOOL_STOPPED, TOOL_STARTING, TOOL_RUNNING };

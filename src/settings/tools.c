@@ -12,6 +12,7 @@
  * address by whether it answers there; with neither there's no telling. */
 #define _GNU_SOURCE
 #include "tools.h"
+#include "remote.h"
 #include "slynx.h"
 #include <dirent.h>
 #include <errno.h>
@@ -202,8 +203,20 @@ static pid_t tool_pid(const Tool *t)
     return pid > 0 && getsid((pid_t) pid) == (pid_t) pid ? (pid_t) pid : 0;
 }
 
+/* another machine's helper: its item there, as last asked */
+static int remote_item(const Tool *t, RemoteItem *it)
+{
+    return *t->remote && remote_find(t->remote, t->id, it);
+}
+
 int tool_state(const Tool *t)
 {
+    if (*t->remote) {
+        RemoteItem it;
+        if (!remote_item(t, &it) || !remote_runs(&it))
+            return TOOL_STOPPED;
+        return answers(t) ? TOOL_RUNNING : TOOL_STARTING;
+    }
     int has_port = *t->address != 0;
     if (kept(t) && tool_pid(t))
         return has_port && !answers(t) ? TOOL_STARTING : TOOL_RUNNING;
@@ -321,6 +334,14 @@ static pid_t in_background(const Tool *t, const char *script, int keep)
 
 int tool_stop(const Tool *t, char *msg, int len)
 {
+    if (*t->remote) {
+        RemoteItem it;
+        if (!remote_item(t, &it)) {
+            snprintf(msg, (size_t) len, "%s", _("Nothing runs there."));
+            return 1;
+        }
+        return remote_stop_port(it.port, msg, len);
+    }
     if (*t->stop) {
         if (t->terminal)
             tool_terminal(t->stop, t->folder);
@@ -348,6 +369,14 @@ int tool_stop(const Tool *t, char *msg, int len)
 
 int tool_start(const Tool *all, int n, const Tool *t, char *msg, int len)
 {
+    if (*t->remote) {
+        RemoteItem it;
+        if (!remote_item(t, &it)) {
+            snprintf(msg, (size_t) len, _("%s isn't known on %s any more."), t->title, t->remote);
+            return 0;
+        }
+        return remote_start(&it, msg, len);
+    }
     if (!*t->start) {
         snprintf(msg, (size_t) len, _("%s has no start command."), t->title);
         return 0;

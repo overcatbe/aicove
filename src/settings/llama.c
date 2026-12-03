@@ -53,10 +53,68 @@ static void expand(const char *in, char *out, size_t n)
         snprintf(out, n, "%s", in);
 }
 
+/* a folder with .gguf files in it (or one level down) */
+static int has_gguf(const char *dir, int depth)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return 0;
+    int yes = 0;
+    struct dirent *e;
+    while (!yes && (e = readdir(d))) {
+        if (e->d_name[0] == '.')
+            continue;
+        size_t l = strlen(e->d_name);
+        if (l > 5 && !strcasecmp(e->d_name + l - 5, ".gguf")) {
+            yes = 1;
+        } else if (depth < 1) {
+            char p[1200];
+            struct stat st;
+            snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+            yes = stat(p, &st) == 0 && S_ISDIR(st.st_mode) && has_gguf(p, depth + 1);
+        }
+    }
+    closedir(d);
+    return yes;
+}
+
+/* nothing set: where the models are, found ("" none) — ~/models, else a "models" folder up to two
+ * levels down in your home with .gguf files in it (~/AI-tools/models …) */
+int llama_found_models_dir(char *out, size_t n)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/models", home());
+    if (has_gguf(p, 0)) {
+        snprintf(out, n, "%s", p);
+        return 1;
+    }
+    static const char *const PAT[] = { "%s/*/models", "%s/*/Models", "%s/*/*/models" };
+    for (size_t k = 0; k < sizeof PAT / sizeof PAT[0]; k++) {
+        char pat[1100];
+        snprintf(pat, sizeof pat, PAT[k], home());
+        glob_t g;
+        int found = 0;
+        if (glob(pat, GLOB_ONLYDIR, NULL, &g) == 0)
+            for (size_t i = 0; i < g.gl_pathc && !found; i++)
+                if (has_gguf(g.gl_pathv[i], 0)) {
+                    snprintf(out, n, "%s", g.gl_pathv[i]);
+                    found = 1;
+                }
+        globfree(&g);
+        if (found)
+            return 1;
+    }
+    *out = 0;
+    return 0;
+}
+
 void llama_models_dir(char *out, size_t n)
 {
     const char *v = sx_setting_get("ai", "models-dir");
-    expand(v && *v ? v : "~/models", out, n);
+    if (v && *v)
+        expand(v, out, n);
+    else if (!llama_found_models_dir(out, n))
+        expand("~/models", out, n);
 }
 
 void llama_server_path(char *out, size_t n)
@@ -70,7 +128,37 @@ void llama_server_path(char *out, size_t n)
             snprintf(out, n, "%s", p);
         return;
     }
-    sx_which("llama-server", out, n);
+    if (!sx_which("llama-server", out, n))
+        llama_found_server(out, n);
+}
+
+/* nothing set and not in PATH: llama-server where llama.cpp usually ends up, built or unpacked
+ * (~/llama.cpp, ~/src/llama.cpp, ~/AI-tools/llama.cpp, /opt/llama.cpp …); "" none */
+int llama_found_server(char *out, size_t n)
+{
+    static const char *const PAT[] = {
+        "%s/llama.cpp*/build/bin/llama-server", "%s/*/llama.cpp*/build/bin/llama-server",
+        "%s/llama*/llama-server", "%s/*/llama*/llama-server", "%s/llama.cpp*/bin/llama-server",
+        "%s/*/llama.cpp*/bin/llama-server", "%s/.local/bin/llama-server",
+        "/opt/llama.cpp*/build/bin/llama-server", "/opt/llama*/llama-server", "/opt/llama.cpp*/bin/llama-server",
+    };
+    for (size_t k = 0; k < sizeof PAT / sizeof PAT[0]; k++) {
+        char pat[1100];
+        snprintf(pat, sizeof pat, PAT[k], home());
+        glob_t g;
+        int found = 0;
+        if (glob(pat, 0, NULL, &g) == 0)
+            for (size_t i = 0; i < g.gl_pathc && !found; i++)
+                if (access(g.gl_pathv[i], X_OK) == 0) {
+                    snprintf(out, n, "%s", g.gl_pathv[i]);
+                    found = 1;
+                }
+        globfree(&g);
+        if (found)
+            return 1;
+    }
+    *out = 0;
+    return 0;
 }
 
 void llama_launchers_dir(char *out, size_t n)

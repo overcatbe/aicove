@@ -21,6 +21,7 @@
 #include "aitools.h"
 #include "history.h"
 #include "../settings/tools.h"
+#include "../settings/remote.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -377,8 +378,8 @@ static int find_tool(const char *const *kind, Tool *out)
             return 1;
         }
     }
-    if (first < 0)
-        return 0;
+    if (first < 0)                  /* none here: another machine's (remote.c), through a tunnel */
+        return remote_helper_tool(kind, out);
     *out = t[first];
     return 1;
 }

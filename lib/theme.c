@@ -150,33 +150,58 @@ static FILE *first_theme(void)
 }
 
 #ifdef AICOVE_STANDALONE
-/* AIcove: its look follows the desktop (desktop.c) unless Settings → Look chose a theme of ours:
- * ~/.config/aicove/look, "look = desktop" (also when there's no such file) or "look = own" */
+/* AIcove, a program on any desktop: it always looks like that desktop. On slynx that's slynx's own
+ * theme (the same toolkit: ~/.config/slynx/theme, read as it is); elsewhere its GTK theme's (or
+ * KDE's) colours and font (desktop.c). There's no theme of its own to pick. */
 static SxApp *LOADING;
 int sx_desktop_theme(Display *dpy, int screen, char *out, size_t n);
+void sx_desktop_watch(Display *dpy, int screen);
 
-static char LOOK_THEME[64] = "mars";      /* look = own: "theme = …", when there's no theme file yet */
-
-int sx_look_follows_desktop(void)
+/* the window manager is slynx-wm: its check window is called "slynx" */
+static int on_slynx(Display *dpy, int screen)
 {
-    char path[1024], line[256];
-    sx_config_path("aicove/look", path, sizeof path);
+    if (!dpy)
+        return 0;
+    Atom check = XInternAtom(dpy, "_NET_SUPPORTING_WM_CHECK", False), name = XInternAtom(dpy, "_NET_WM_NAME", False);
+    Atom type;
+    int format;
+    unsigned long n, after;
+    unsigned char *data = NULL;
+    Window w = None;
+    if (XGetWindowProperty(dpy, RootWindow(dpy, screen), check, 0, 1, False, XA_WINDOW, &type, &format, &n, &after,
+                           &data) == Success && data && n == 1)
+        w = *(Window *) data;
+    if (data)
+        XFree(data);
+    if (w == None)
+        return 0;
+    data = NULL;
+    int yes = 0;
+    int (*old)(Display *, XErrorEvent *) = XSetErrorHandler(NULL);
+    if (XGetWindowProperty(dpy, w, name, 0, 16, False, AnyPropertyType, &type, &format, &n, &after, &data) == Success &&
+        data && n == 5 && !memcmp(data, "slynx", 5))
+        yes = 1;
+    if (data)
+        XFree(data);
+    XSetErrorHandler(old);
+    return yes;
+}
+
+/* slynx's theme: yours, else the one slynx starts with */
+static FILE *slynx_theme(void)
+{
+    const char *c = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    char path[1024];
+    if (c && *c == '/')
+        snprintf(path, sizeof path, "%s/slynx/theme", c);
+    else
+        snprintf(path, sizeof path, "%s/.config/slynx/theme", home ? home : "");
     FILE *f = fopen(path, "r");
-    int desktop = 1;
-    while (f && fgets(line, sizeof line, f)) {
-        char *l = sx_trim(line), *eq = strchr(l, '=');
-        if (!eq || *l == '#')
-            continue;
-        *eq = 0;
-        char *k = sx_trim(l), *v = sx_trim(eq + 1);
-        if (!strcmp(k, "look"))
-            desktop = strcmp(v, "own") != 0;
-        else if (!strcmp(k, "theme") && *v && !strchr(v, '/'))
-            snprintf(LOOK_THEME, sizeof LOOK_THEME, "%s", v);
-    }
-    if (f)
-        fclose(f);
-    return desktop;
+    if (!f)
+        f = fopen("/usr/share/slynx/themes/mars", "r");
+    if (!f)
+        f = fopen("/usr/local/share/slynx/themes/mars", "r");
+    return f;
 }
 #endif
 
@@ -184,25 +209,19 @@ static FILE *theme_file(void)
 {
     char path[1024];
 #ifdef AICOVE_STANDALONE
-    if (sx_look_follows_desktop()) {
-        static char text[4096];
-        sx_desktop_theme(LOADING ? LOADING->dpy : NULL, LOADING ? LOADING->screen : 0, text, sizeof text);
-        FILE *m = fmemopen(text, strlen(text), "r");
-        if (m)
-            return m;
-    }
-#endif
-    FILE *f = fopen(theme_path(path, sizeof path), "r");
-#ifdef AICOVE_STANDALONE
-    if (!f && errno == ENOENT) {        /* own, but no theme file yet: the one look names */
-        char dir[1024], named[1200];
-        sx_themes_system_dir(dir, sizeof dir);
-        snprintf(named, sizeof named, "%s/%s", dir, LOOK_THEME);
-        if ((f = fopen(named, "r")))
+    (void) path;
+    if (LOADING && on_slynx(LOADING->dpy, LOADING->screen)) {
+        FILE *f = slynx_theme();
+        if (f)
             return f;
     }
-#endif
+    static char text[4096];
+    sx_desktop_theme(LOADING ? LOADING->dpy : NULL, LOADING ? LOADING->screen : 0, text, sizeof text);
+    return fmemopen(text, strlen(text), "r");
+#else
+    FILE *f = fopen(theme_path(path, sizeof path), "r");
     return f || errno != ENOENT ? f : first_theme();
+#endif
 }
 
 static void read_file(void)
@@ -350,6 +369,8 @@ void sx_theme_load(SxApp *app)
 {
 #ifdef AICOVE_STANDALONE
     LOADING = app;
+    if (app && app->dpy)
+        sx_desktop_watch(app->dpy, app->screen);     /* told when the desktop's theme changes */
 #endif
     N_VARS = 0;
     N_CHANGED = 0;

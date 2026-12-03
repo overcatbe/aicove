@@ -11,6 +11,7 @@
 #include "voice.h"
 #include "md.h"
 #include "../settings/tools.h"
+#include "../settings/remote.h"
 #include "json.h"
 #include <dirent.h>
 #include <signal.h>
@@ -47,8 +48,8 @@ static int find_voice(Tool *out)
             running = i;
     }
     int k = running >= 0 ? running : first;
-    if (k < 0)
-        return 0;
+    if (k < 0)                      /* none here: another machine's (remote.c), through a tunnel */
+        return remote_helper_tool(KIND, out);
     *out = t[k];
     return 1;
 }

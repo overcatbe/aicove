@@ -1,0 +1,24 @@
+AIcove is a desktop program for chats with personas that run on your own
+models through llama.cpp's llama-server, on Linux. Each persona has a
+name, a face, a prompt, the models it likes and its own settings; chats,
+facts, knowledge and notes are plain files in ~/AIcove.
+
+Writing (long texts as chapters, with a persona to talk about them),
+jobs a persona runs on a schedule (through cron), pictures through an
+image server (stable-diffusion.cpp's sd-server, AUTOMATIC1111, Forge),
+answers read aloud through a voice server, and models on another
+machine through an ssh tunnel. It looks like your desktop: its GTK,
+KDE or slynx theme.
+
+It is one C program on X11; everything it needs is part of Slackware.
+llama.cpp is not part of it: install llama-server yourself and point
+Settings -> Models at it.
+
+Programs it uses if they are installed:
+
+  llama-server        the models (needed for chat)
+  curl                talking to the servers
+  ssh                 models on other machines
+  crontab             scheduled jobs
+
+Building needs a fully patched Slackware 15.0 (meson 0.60 or newer).

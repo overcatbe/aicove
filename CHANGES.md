@@ -1,5 +1,21 @@
 # What's new
 
+## 1.0.0: AIcove in C
+
+AIcove is now a native X11 program in C: one program of about 1 MB, no Python, no Qt.
+The Python version (up to 0.3) stays in the `python-final` branch.
+
+- **Same folders**: personas, chats and stories in `~/AIcove`, settings in `~/.config/aicove`.
+  Personas (`persona.txt` and their picture) and tools carry over as they are.
+- **Settings** is a window of its own: Models, Machines, Pictures, Voice and Search.
+- **Looks like your desktop**: the colours and font of your GTK or KDE theme, or slynx's theme
+  on slynx.
+- **Machines**: your other computers (from `~/.ssh/config`). Their models, image servers, voices
+  and search show up in Models, Pictures, Voice and Search, run there and come here through an
+  ssh tunnel. Replaces the old per-machine launchers.
+- **Jobs** belong to a persona now and replace the agents.
+- Its own file chooser, a man page (`man aicove`), and a SlackBuild.
+
 ## Since v0.3
 
 **First start**

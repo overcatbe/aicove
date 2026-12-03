@@ -1,0 +1,123 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.\" Copyright (C) 2026 overcatbe
+.TH AICOVE 1 "2026-12-03" "AIcove 1.0.0" "User Commands"
+.SH NAME
+aicove \- talk, write and work with personas on your own models
+.SH SYNOPSIS
+.B aicove
+.br
+.B aicove \-\-open
+.IR PERSONA / CHAT
+.br
+.B aicove \-\-job
+.IR PERSONA / JOB
+.br
+.B aicove \-\-cron\-sync
+.br
+.B aicove \-\-choose
+.BR file | folder | save
+.I START
+.RI [ NAME ]
+.br
+.B aicove \-\-ai info
+|
+.B start
+.RB [ \-\-keep ]
+.I ID
+|
+.B stop
+.I ID
+.SH DESCRIPTION
+.B AIcove
+is a desktop program for chats with personas that run on local models through
+llama.cpp's
+.BR llama\-server .
+Each persona has a name, a face, a prompt, the models it likes and its own settings;
+its chats, facts, knowledge and notes are plain files in its folder. AIcove also
+writes long texts with you (Writing), runs a persona's jobs on a schedule, makes
+pictures through an image server and reads answers aloud through a voice server.
+.PP
+It opens no network port of its own: it talks to llama\-server on this machine, or on
+another one through an ssh tunnel. llama.cpp is not part of AIcove; Settings \(-> Models
+points at it.
+.PP
+Without arguments AIcove opens its window. The first start makes
+.I ~/AIcove
+with two personas, Buddy and Balthazar the Unsupervised.
+.SH OPTIONS
+.TP
+.BI \-\-open " PERSONA/CHAT"
+Opens a saved chat of a persona. If AIcove is already running, that window opens it.
+.TP
+.BI \-\-job " PERSONA/JOB"
+Runs a persona's job now, without a window, and exits. This is what cron runs.
+.TP
+.B \-\-cron\-sync
+Writes the jobs that have a schedule into your crontab again.
+.TP
+.BR \-\-choose " file" | folder | save " \fISTART\fR [\fINAME\fR]"
+AIcove's own file chooser, starting in the folder
+.IR START ;
+.I NAME
+is the suggested name when saving. The chosen path goes to standard output; nothing,
+and exit status 1, when cancelled.
+.TP
+.B \-\-ai info
+.RB | " start " [ \-\-keep ]
+.I ID
+|
+.B stop
+.I ID
+What another machine's AIcove asks over ssh: the models set up here (as JSON), or to
+start or stop one of them.
+.B \-\-keep
+leaves the models that run already running.
+.TP
+.BR \-h ", " \-\-help
+A short summary of the options.
+.SH OTHER MACHINES
+Models, image servers, voices and search can run on another computer and be used from
+this one. That machine needs AIcove (or slynx) with them set up, and this one an ssh key
+for it that works without a password. Settings \(-> Machines lists every
+.B Host
+in
+.IR ~/.ssh/config ;
++ puts one into AIcove. Its models then show in Settings \(-> Models, its helpers in
+Pictures, Voice and Search; they run there and come to this machine through an ssh tunnel.
+.SH FILES
+.TP
+.I ~/AIcove/personas/
+The personas: one folder each, with
+.IR persona.txt ,
+its picture, chats, jobs, knowledge, notes and memory.
+.TP
+.I ~/AIcove/writing/
+The stories of Writing, one folder each.
+.TP
+.I ~/AIcove/access.txt
+What personas may read and write.
+.TP
+.I ~/AIcove/never.txt
+Words no persona may use.
+.TP
+.I ~/.config/aicove/
+Settings: models, machines, picture and voice servers, search.
+.TP
+.I ~/.cache/aicove/
+Logs (llama\-server's too) and downloads.
+.TP
+.I ~/.local/state/aicove/
+Window sizes and such.
+.TP
+.I /usr/share/aicove/
+Its themes, icons and the personas it starts with.
+.PP
+All of them are plain text, to edit by hand if you like.
+.SH SEE ALSO
+.BR llama\-server (1),
+.BR ssh (1),
+.BR crontab (1)
+.PP
+https://aicove.dev
+.SH AUTHOR
+AIcove, originally by overcat.be (https://aicove.dev).

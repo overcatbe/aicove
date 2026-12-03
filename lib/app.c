@@ -4,6 +4,9 @@
 #define _GNU_SOURCE                    /* program_invocation_short_name */
 #include <errno.h>
 #include "slynx.h"
+#ifdef AICOVE_STANDALONE
+int sx_desktop_event(Display *dpy, const XEvent *ev);
+#endif
 #include <unistd.h>
 #include <limits.h>
 #include <dirent.h>
@@ -497,6 +500,14 @@ void sx_main(SxApp *app)
                 app->on_settings(app, prog, app->settings_data);
             continue;
         }
+#ifdef AICOVE_STANDALONE
+        if (sx_desktop_event(app->dpy, &ev)) {   /* the desktop's theme or font changed (desktop.c) */
+            sx_theme_reload(app);
+            if (app->on_theme)
+                app->on_theme(app, app->theme_data);
+            continue;
+        }
+#endif
         if (sx_theme_event(app, &ev)) {     /* someone saved the theme: follow it */
             sx_theme_reload(app);
             if (app->on_theme)

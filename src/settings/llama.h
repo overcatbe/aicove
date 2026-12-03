@@ -14,8 +14,11 @@ typedef struct {
     int present;                    /* its model file is there */
 } Launcher;
 
-void llama_models_dir(char *out, size_t n);     /* the models folder (AI → Models; ~/models) */
-void llama_server_path(char *out, size_t n);    /* llama-server (the setting, else PATH); "" none */
+void llama_models_dir(char *out, size_t n);     /* the models folder (the setting, else found, else ~/models) */
+void llama_server_path(char *out, size_t n);    /* llama-server (the setting, else PATH, else found); "" none */
+/* nothing set: found by looking where they usually are; 1 found */
+int llama_found_server(char *out, size_t n);
+int llama_found_models_dir(char *out, size_t n);
 void llama_launchers_dir(char *out, size_t n);  /* ~/.config/slynx/models */
 void llama_launcher_path(const char *id, char *out, size_t n);
 void llama_file(const char *f, char *out, size_t n);   /* a model or eyes file: relative ones in the models folder */

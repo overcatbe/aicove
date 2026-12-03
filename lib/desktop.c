@@ -619,3 +619,35 @@ int sx_desktop_theme(Display *dpy, int screen, char *out, size_t n)
              *fh ? "font-heading    = " : "", fh, *fh ? "\n" : "");
     return found || *font;
 }
+
+/* ---- following the desktop live: its settings daemon rewrites _XSETTINGS_SETTINGS on its window
+ * whenever the theme or the font changes (XFCE, MATE, Cinnamon, GNOME; Plasma passes its look on
+ * to GTK the same way). We listen on that window; theme.c reads everything again then. ---- */
+static Window XS_OWNER;
+
+void sx_desktop_watch(Display *dpy, int screen)
+{
+    if (!dpy)
+        return;
+    char sel[32];
+    snprintf(sel, sizeof sel, "_XSETTINGS_S%d", screen);
+    Window owner = XGetSelectionOwner(dpy, XInternAtom(dpy, sel, False));
+    if (owner == XS_OWNER)
+        return;
+    XS_OWNER = owner;
+    if (owner != None) {
+        int (*old)(Display *, XErrorEvent *) = XSetErrorHandler(NULL);
+        XSelectInput(dpy, owner, PropertyChangeMask);   /* someone else's window: only its properties */
+        XSync(dpy, False);
+        XSetErrorHandler(old);
+    }
+}
+
+int sx_desktop_event(Display *dpy, const XEvent *ev)
+{
+    static Atom prop;
+    if (!prop)
+        prop = XInternAtom(dpy, "_XSETTINGS_SETTINGS", False);
+    return XS_OWNER != None && ev->type == PropertyNotify && ev->xproperty.window == XS_OWNER &&
+           ev->xproperty.atom == prop;
+}
