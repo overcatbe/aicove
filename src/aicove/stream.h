@@ -8,6 +8,7 @@
 #define AI_SERVER "http://127.0.0.1:8080"  /* where slynxsys runs llama-server */
 /* the server's address and a path on it ("/v1/models"); AICOVESX_SERVER=http://… instead (tests) */
 const char *ai_url(const char *path);
+char *ai_request(const char *request);         /* with the model's name when its server wants one (malloc'd) */
 
 typedef struct Stream Stream;
 typedef struct {

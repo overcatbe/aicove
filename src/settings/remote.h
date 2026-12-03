@@ -19,6 +19,9 @@ typedef struct {
     char name[128];                 /* shown */
     int kind;                       /* RK_* */
     int eyes, present, port;
+    int fixed;                      /* a server that runs there by itself (no AIcove or slynx to start it):
+                                     * used through the tunnel, never started or stopped from here */
+    char serve[128];                /* the model name such a server wants in a request ("" none needed) */
 } RemoteItem;
 
 /* ---- the machine asked (slynxsys --ai …) ---- */
@@ -60,7 +63,10 @@ int remote_helper_tool_on(const char *const *prefixes, const char *host, Tool *o
 int remote_helper_hosts(const char *const *prefixes, char (*hosts)[64], int max);   /* the machines that have one */
 void remote_tool_used(const Tool *t);                       /* another machine's helper was used (its idle stop) */
 int remote_find(const char *host, const char *id, RemoteItem *out);  /* one machine's item, as last asked */
-int remote_runs(const RemoteItem *it);                      /* its tunnel runs here */
+int remote_runs(const RemoteItem *it);
+/* the model name the server behind this machine's model tunnel wants in a request ("" none: llama-server
+ * here, or one AIcove started there); 1 a tunnel runs */
+int remote_served_model(char *out, size_t n);                      /* its tunnel runs here */
 int remote_local_port(const RemoteItem *it);                /* where it's reached here (a helper: a port of its own) */
 void remote_used(int local);                                /* it was used now: its idle stop counts from here */
 

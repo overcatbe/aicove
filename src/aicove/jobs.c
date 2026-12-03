@@ -732,7 +732,8 @@ int job_run(const char *persona_id, const char *job_id)
             char *mt = sx_json_write(msgs, 0);     /* the messages so far (with the tools' answers) */
             sx_json_set(req, "messages", mt ? sx_json_parse(mt, (size_t) -1, NULL) : sx_json_new_array());
             free(mt);
-            char *body = sx_json_write(req, 0);
+            char *raw = sx_json_write(req, 0), *body = raw ? ai_request(raw) : NULL;
+            free(raw);
             Buf out = { 0 };
             char *argv[] = { "curl", "-s", "--max-time", "1800", "-H", "Content-Type: application/json",
                              "--data-binary", "@-", (char *) ai_url("/v1/chat/completions"), NULL };

@@ -226,6 +226,9 @@ static int parse_items(const char *host, const char *json, RemoteItem *items, in
         it->eyes = sx_json_bool(sx_json_get(o, "eyes"), 0);
         it->present = sx_json_bool(sx_json_get(o, "present"), 0);
         it->port = (int) sx_json_int(sx_json_get(o, "port"), 0);
+        it->fixed = sx_json_bool(sx_json_get(o, "fixed"), 0);
+        const char *serve = sx_json_str(sx_json_get(o, "serve"));
+        snprintf(it->serve, sizeof it->serve, "%s", serve ? serve : "");
         if (it->port > 0)
             n++;
     }
@@ -233,10 +236,24 @@ static int parse_items(const char *host, const char *json, RemoteItem *items, in
     return n;
 }
 
+/* what the other machine is asked, in one ssh call: AIcove's (or slynx's) answer when either is
+ * there and answers as it should (an old AIcove in Python doesn't: then the next; else an empty
+ * one, "bare"), then the ports something listens on, then the models of the
+ * servers on the ports text models use (their /v1/models) */
+static const char ASK[] =
+    "PATH=/usr/local/bin:/usr/bin:/bin:$PATH; o=; "
+    "command -v aicove >/dev/null 2>&1 && o=$(aicove --ai info 2>/dev/null); "
+    "case \"$o\" in {*) ;; *) o=; command -v slynxsys >/dev/null 2>&1 && o=$(slynxsys --ai info 2>/dev/null);; esac; "
+    "case \"$o\" in {*) echo \"$o\";; *) echo '{\"items\":[],\"bare\":true}';; esac; "
+    "echo '#ports'; "
+    "p=$( (ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null) | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\\n' ' '); "
+    "echo \" $p\"; "
+    "for q in 8080 1234 11434; do case \" $p \" in *\" $q \"*) echo \"#models $q\"; "
+    "curl -s -m 2 http://127.0.0.1:$q/v1/models 2>/dev/null | tr '\\n' ' '; echo;; esac; done";
+
 void remote_ask_argv(const char *host, char *argv[8], char *buf, size_t n)
 {
-    snprintf(buf, n, "PATH=/usr/local/bin:/usr/bin:/bin:$PATH; if command -v aicove >/dev/null 2>&1; "
-                     "then aicove --ai info; else slynxsys --ai info; fi");
+    snprintf(buf, n, "%s", ASK);
     argv[0] = "ssh";
     argv[1] = "-o";
     argv[2] = "BatchMode=yes";
@@ -288,12 +305,131 @@ static void host_file(const char *host, const char *ext, char *out, size_t n)
     snprintf(out, n, "%s/%s.%s", dir, host, ext);
 }
 
+/* ---- servers that run there by themselves, on the ports such servers use ---- */
+static const struct { int port, kind; const char *id, *name; } SERVERS[] = {
+    { 8080, RK_MODEL, "model", "llama-server" },
+    { 1234, RK_MODEL, "model", "LM Studio" },
+    { 11434, RK_MODEL, "model", "Ollama" },
+    { 7860, RK_PICTURES, "pictures", "AUTOMATIC1111 / Forge / sd-server" },
+    { 7872, RK_VOICE, "voice", "voxcpm-voices" },
+    { 8888, RK_SEARCH, "searxng", "SearXNG" },
+};
+
+/* one line of what came back after its marker ("#ports", "#models 8080"), malloc'd; NULL none */
+static char *section(const char *out, const char *marker)
+{
+    size_t ml = strlen(marker);
+    for (const char *l = out; l && *l;) {
+        const char *e = strchr(l, '\n');
+        if (!strncmp(l, marker, ml) && (l[ml] == '\n' || l[ml] == 0) && e) {
+            const char *v = e + 1, *ve = strchr(v, '\n');
+            return strndup(v, ve ? (size_t) (ve - v) : strlen(v));
+        }
+        l = e ? e + 1 : NULL;
+    }
+    return NULL;
+}
+
+static SxJson *server_item(const char *id, const char *name, int kind, int port, const char *serve)
+{
+    static const char *const KINDS[] = { "model", "pictures", "voice", "search" };
+    SxJson *o = sx_json_new_object();
+    sx_json_set(o, "id", sx_json_new_string(id));
+    sx_json_set(o, "name", sx_json_new_string(name));
+    sx_json_set(o, "kind", sx_json_new_string(KINDS[kind]));
+    sx_json_set(o, "eyes", sx_json_new_bool(0));
+    sx_json_set(o, "present", sx_json_new_bool(1));
+    sx_json_set(o, "port", sx_json_new_int(port));
+    sx_json_set(o, "fixed", sx_json_new_bool(1));
+    sx_json_set(o, "serve", sx_json_new_string(serve));
+    return o;
+}
+
+/* the machine's answer, with the servers it runs by itself added: written whole (malloc'd), NULL
+ * when there was no answer */
+static char *with_servers(const char *out)
+{
+    const char *json = json_in(out);
+    if (!json)
+        return NULL;
+    const char *end = strstr(json, "\n#ports");
+    char *own = strndup(json, end ? (size_t) (end - json) : strlen(json));
+    SxJson *all = sx_json_parse(own, (size_t) -1, NULL);
+    free(own);
+    if (!all)
+        return NULL;
+    SxJson *items = sx_json_get(all, "items");
+    if (!items) {
+        items = sx_json_new_array();
+        sx_json_set(all, "items", items);
+    }
+    int bare = sx_json_bool(sx_json_get(all, "bare"), 0), added = 0;
+    char *ports = section(out, "#ports");
+    for (size_t k = 0; ports && k < sizeof SERVERS / sizeof SERVERS[0]; k++) {
+        char want[16];
+        snprintf(want, sizeof want, " %d ", SERVERS[k].port);
+        char padded[4200];
+        snprintf(padded, sizeof padded, " %s ", ports);
+        if (!strstr(padded, want))
+            continue;               /* nothing listens there */
+        int used = 0;               /* AIcove there names it already (its model, its helper) */
+        for (int i = 0; i < (int) sx_json_len(items) && !used; i++) {
+            SxJson *o = sx_json_at(items, i);
+            const char *kind = sx_json_str(sx_json_get(o, "kind"));
+            used = sx_json_int(sx_json_get(o, "port"), 0) == SERVERS[k].port &&
+                   (SERVERS[k].kind != RK_MODEL || (kind && !strcmp(kind, "model")));
+        }
+        if (used && !bare)
+            continue;
+        char id[96], name[200];
+        if (SERVERS[k].kind == RK_MODEL) {
+            char marker[32];
+            snprintf(marker, sizeof marker, "#models %d", SERVERS[k].port);
+            char *ml = section(out, marker);
+            SxJson *m = ml ? sx_json_parse(ml, (size_t) -1, NULL) : NULL, *data = sx_json_get(m, "data");
+            int nm = (int) sx_json_len(data);
+            for (int i = 0; i < nm && i < 12; i++) {    /* each model it serves (Ollama, LM Studio: several) */
+                const char *mid = sx_json_str(sx_json_get(sx_json_at(data, i), "id"));
+                if (!mid || !*mid)
+                    continue;
+                const char *base = strrchr(mid, '/');
+                snprintf(id, sizeof id, "model-port-%d-%d", SERVERS[k].port, i);
+                snprintf(name, sizeof name, "%.120s (%s)", base ? base + 1 : mid, SERVERS[k].name);
+                sx_json_push(items, server_item(id, name, RK_MODEL, SERVERS[k].port, mid));
+                added++;
+            }
+            /* no list of models: not a model server (a web app on 8080 …), or no curl there to ask it */
+            sx_json_free(m);
+            free(ml);
+        } else {
+            snprintf(id, sizeof id, "%s-port-%d", SERVERS[k].id, SERVERS[k].port);
+            snprintf(name, sizeof name, "%s (running)", SERVERS[k].name);
+            sx_json_push(items, server_item(id, name, SERVERS[k].kind, SERVERS[k].port, ""));
+            added++;
+        }
+    }
+    free(ports);
+    if (bare && !added) {
+        SxJson *problems = sx_json_get(all, "problems");
+        if (!problems) {
+            problems = sx_json_new_array();
+            sx_json_set(all, "problems", problems);
+        }
+        sx_json_push(problems, sx_json_new_string("neither AIcove nor slynx is there, and no server runs on the ports "
+                                                  "such servers use (llama-server 8080, LM Studio 1234, Ollama 11434, "
+                                                  "Forge or sd-server 7860, voxcpm-voices 7872, SearXNG 8888)"));
+    }
+    char *text = sx_json_write(all, 0);
+    sx_json_free(all);
+    return text;
+}
+
 int remote_store(const char *host, int code, const char *out)
 {
     char dir[1024], path[1200];
     remote_dir(dir, sizeof dir);
     sx_mkdirs(dir, 0755);
-    const char *json = code == 0 ? json_in(out) : NULL;
+    char *json = code == 0 ? with_servers(out) : NULL;
     int ok = json != NULL;
     if (ok) {
         host_file(host, "json", path, sizeof path);
@@ -303,6 +439,7 @@ int remote_store(const char *host, int code, const char *out)
             fclose(f);
         }
     }
+    free(json);
     host_file(host, "ok", path, sizeof path);
     FILE *f = fopen(path, "we");
     if (f) {
@@ -323,12 +460,12 @@ int remote_store(const char *host, int code, const char *out)
 
 int remote_ask(const char *host, RemoteItem *items, int max)
 {
-    char *argv[8], buf[300], *out = NULL;
+    char *argv[8], buf[1024], *out = NULL;
     remote_ask_argv(host, argv, buf, sizeof buf);
     int code = sx_run(argv, NULL, NULL, SX_RUN_STDERR, &out);
     int n = -1;
     if (remote_store(host, code, out))
-        n = parse_items(host, json_in(out), items, max);
+        n = remote_known_host(host, items, max);
     sx_run_free(out);
     return n;
 }
@@ -392,8 +529,8 @@ int remote_known(RemoteItem *items, int max)
  * run side by side */
 int remote_local_port(const RemoteItem *it)
 {
-    if (it->kind == RK_MODEL)
-        return it->port;
+    if (it->kind == RK_MODEL)       /* where chat programs look, whatever port it has there (1234, 11434 …) */
+        return LLAMA_PORT;
     unsigned h = 5381;
     for (const char *c = it->host; *c; c++)
         h = h * 33 + (unsigned char) *c;
@@ -447,12 +584,16 @@ int remote_stop_port(int port, char *msg, int len)
     }
     char cmd[200], *out = NULL;
     snprintf(cmd, sizeof cmd, "stop '%s'", id);
-    over_ssh(host, cmd, &out);      /* there first; an unreachable machine ends it itself later */
+    if (!strstr(id, "-port-"))      /* a server that runs there by itself stays running there */
+        over_ssh(host, cmd, &out);  /* there first; an unreachable machine ends it itself later */
     sx_run_free(out);
     kill(pid, SIGTERM);
     tunnel_file(port, path, sizeof path);
     unlink(path);
-    snprintf(msg, (size_t) len, "Stopped on %s.", host);
+    char served[1300];
+    snprintf(served, sizeof served, "%s.model", path);
+    unlink(served);
+    snprintf(msg, (size_t) len, strstr(id, "-port-") ? "The tunnel to %s is closed." : "Stopped on %s.", host);
     return 1;
 }
 
@@ -523,7 +664,7 @@ int remote_start(const RemoteItem *it, char *msg, int len)
     }
     char cmd[200], *out = NULL;
     snprintf(cmd, sizeof cmd, "start --keep '%s'", it->id);
-    int code = over_ssh(it->host, cmd, &out);
+    int code = it->fixed ? 0 : over_ssh(it->host, cmd, &out);     /* it runs there by itself: the tunnel only */
     if (code != 0) {
         if (code == 255)
             snprintf(msg, (size_t) len, "%s is unavailable.", it->host);
@@ -599,6 +740,14 @@ int remote_start(const RemoteItem *it, char *msg, int len)
     if (f) {
         fprintf(f, "%d %s %s\n", (int) tunnel, it->host, it->id);
         fclose(f);
+    }
+    char served[1300];              /* the model name its server wants in a request */
+    snprintf(served, sizeof served, "%s.model", path);
+    if (*it->serve && (f = fopen(served, "we"))) {
+        fprintf(f, "%s\n", it->serve);
+        fclose(f);
+    } else {
+        unlink(served);
     }
     char stamp[1200];               /* just started: it counts as used */
     used_file(local, stamp, sizeof stamp);
@@ -864,4 +1013,21 @@ int remote_helper_hosts(const char *const *prefixes, char (*hosts)[64], int max)
             snprintf(hosts[nh++], 64, "%s", it[i].host);
     }
     return nh;
+}
+
+int remote_served_model(char *out, size_t n)
+{
+    *out = 0;
+    if (!remote_tunnel(LLAMA_PORT, NULL, 0, NULL, 0))
+        return 0;
+    char path[1200], served[1300];
+    tunnel_file(LLAMA_PORT, path, sizeof path);
+    snprintf(served, sizeof served, "%s.model", path);
+    FILE *f = fopen(served, "re");
+    if (f) {
+        if (fgets(out, (int) n, f))
+            out[strcspn(out, "\n")] = 0;
+        fclose(f);
+    }
+    return 1;
 }

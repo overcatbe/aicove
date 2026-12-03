@@ -12,6 +12,7 @@
  * that isn't one is kept: when nothing came, it's the server's error ({"error":{"message":…}}). */
 #define _GNU_SOURCE
 #include "stream.h"
+#include "../settings/remote.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -138,6 +139,25 @@ static void line_done(Stream *s)
         snprintf(s->other, sizeof s->other, "%s", l);
     }
     s->len = 0;
+}
+
+/* the request with the model's name in it when the server behind the tunnel wants one (Ollama, LM
+ * Studio on another machine: they serve several); else as it is. malloc'd */
+char *ai_request(const char *request)
+{
+    char name[128];
+    remote_served_model(name, sizeof name);
+    if (!*name || !request || *request != '{' || strstr(request, "\"model\":"))
+        return strdup(request ? request : "");
+    SxJson *v = sx_json_new_string(name);
+    char *quoted = sx_json_write(v, 0);
+    sx_json_free(v);
+    size_t len = strlen(request) + strlen(quoted ? quoted : "\"\"") + 16;
+    char *out = malloc(len);
+    if (out)
+        snprintf(out, len, "{\"model\":%s%s%s", quoted ? quoted : "\"\"", request[1] == '}' ? "" : ",", request + 1);
+    free(quoted);
+    return out ? out : strdup(request);
 }
 
 const char *ai_url(const char *path)
@@ -296,8 +316,9 @@ Stream *stream_start(SxApp *app, const char *request, const StreamCalls *calls)
     pid_t writer = fork();
     if (writer == 0) {
         signal(SIGPIPE, SIG_DFL);
-        const char *p = request;
-        size_t left = strlen(request);
+        char *req = ai_request(request);    /* with the model's name, when its server wants one */
+        const char *p = req ? req : request;
+        size_t left = strlen(p);
         while (left) {
             ssize_t w = write(in[1], p, left);
             if (w < 0 && errno == EINTR)

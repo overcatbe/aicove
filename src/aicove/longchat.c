@@ -172,7 +172,8 @@ static void asked(SxApp *app, int code, const char *out, void *data)
 static void ask(SxApp *app, const char *path, SxJson *body, int seconds, Answered cb, void *data)
 {
     Ask *k = malloc(sizeof *k);
-    char *text = body ? sx_json_write(body, 0) : NULL;
+    char *raw = body ? sx_json_write(body, 0) : NULL, *text = raw ? ai_request(raw) : NULL;
+    free(raw);
     sx_json_free(body);
     if (!k || (body && !text)) {
         free(k);

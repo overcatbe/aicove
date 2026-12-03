@@ -190,7 +190,7 @@ static void ask(int k)
 {
     if (P.asking[k])
         return;
-    char *argv[8], buf[300], *host = strdup(P.h[k].name);
+    char *argv[8], buf[1024], *host = strdup(P.h[k].name);
     remote_ask_argv(P.h[k].name, argv, buf, sizeof buf);
     if (host && sx_run_async(sys_app(), argv, NULL, NULL, SX_RUN_STDERR, answered, host) >= 0)
         P.asking[k] = 1;
@@ -615,7 +615,7 @@ static void on_add(SxWidget *w, void *d)
     W.gen = ++gens;
     W.d = sys_dialog_new(N_("Add a machine"),
                          N_("A computer on your network (a GPU box, another PC) that AIcove can use. It needs an ssh "
-                            "server, and AIcove or slynx for its models."),
+                            "server, and AIcove or slynx for its models, or a server that runs there by itself."),
                          580, 480, wiz_gone, NULL);
     SysForm *f = sys_dialog_form(W.d);
     SxWindow *win = form_window(f);
@@ -647,7 +647,9 @@ static void build(SysForm *f)
     form_text(f, _("Other computers whose models, image servers, voices and web search AIcove can use, e.g. a "
                    "GPU box. They come from your ssh settings (~/.ssh/config). AIcove reaches them with ssh and "
                    "a key (never a password), starts things there and brings them here through an ssh tunnel, "
-                   "so nothing goes over the network unencrypted. The other machine needs AIcove or slynx."));
+                   "so nothing goes over the network unencrypted. The other machine needs AIcove or slynx, or a server "
+                   "that runs there by itself (llama-server, LM Studio, Ollama, Forge, SearXNG …): that one is used "
+                   "as it is, never started or stopped from here."));
     P.head = sx_label_new(win, "", SX_LABEL_HEADING);
     P.check = sx_button_new(win, _("Ask them all again"), SX_BUTTON_NORMAL);
     P.add = sx_button_new(win, _("Add a machine…"), SX_BUTTON_ACCENT);
