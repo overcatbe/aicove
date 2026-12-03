@@ -1,0 +1,26 @@
+# Maintainer: overcatbe <1771834+overcatbe@users.noreply.github.com>
+pkgname=aicove
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Personas on your own models (llama.cpp): chats, writing, jobs, pictures and voice, in one small X11 program"
+arch=('x86_64' 'aarch64')
+url="https://aicove.dev"
+license=('GPL-3.0-or-later')
+depends=('libx11' 'libxi' 'libxft' 'libxrender' 'fontconfig' 'libxcomposite' 'libpng' 'libjpeg-turbo'
+         'libwebp' 'dbus' 'curl')
+makedepends=('meson' 'ninja')
+optdepends=('llama.cpp: llama-server, which runs the models'
+            'openssh: models and helpers on other machines'
+            'xdg-utils: opening folders and links')
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/overcatbe/aicove/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  arch-meson "$pkgname-$pkgver" build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}

@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: aicove
+Source: https://github.com/overcatbe/aicove
+
+Files: *
+Copyright: 2026 overcatbe
+License: GPL-3.0-or-later
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in /usr/share/common-licenses/GPL-3.
+ Additional terms under its section 7 are in NOTICE.

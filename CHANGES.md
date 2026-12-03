@@ -2,20 +2,27 @@
 
 ## 1.0.0: AIcove in C
 
-AIcove is now a native X11 program in C: one program of about 1 MB, no Python, no Qt.
-The Python version (up to 0.3) stays in the `python-final` branch.
+AIcove is now a native X11 program in C: one small program, no Python, no Qt. The Python version
+(up to 0.3) is no longer supported; it stays in the `python-final` branch. Coming from it: see
+the README.
 
+- **Packages** for Slackware, Debian 13 / Ubuntu and Arch on the Releases page, a SlackBuild, a
+  man page (`man aicove`).
 - **Same folders**: personas, chats and stories in `~/AIcove`, settings in `~/.config/aicove`.
-  Personas (`persona.txt` and their picture) and tools carry over as they are.
+  Personas (`persona.txt` and their picture), stories and tools carry over as they are.
 - **Settings** is a window of its own: Models, Machines, Pictures, Voice and Search.
-- **Looks like your desktop**: the colours and font of your GTK or KDE theme, or slynx's theme
-  on slynx.
+  llama-server and the models folder are found by themselves.
 - **Machines**: your other computers (from `~/.ssh/config`). Their models, image servers, voices
-  and search show up in Models, Pictures, Voice and Search, run there and come here through an
-  ssh tunnel. **Add a machine…** connects a new one: its key checked, AIcove's key put there (the
-  password asked once, never kept), a `Host` added to `~/.ssh/config`. Replaces the old launchers.
+  and search show up in Models, Pictures, Voice and Search and come here through an ssh tunnel:
+  with AIcove or slynx there, started and stopped from here; or servers that run there by
+  themselves (llama-server, LM Studio, Ollama, Forge, SearXNG …), used as they are. **Add a
+  machine…** connects a new one (its key checked, AIcove's key put there, the password asked
+  once and never kept). In the chat, Pictures and Voice: here, or on another machine.
+- **Looks like your desktop**: the colours and font of your GTK or KDE theme, or slynx's theme on
+  slynx, followed live.
+- **Knowledge** in a window of its own per persona: its files, Add…, into the trash.
 - **Jobs** belong to a persona now and replace the agents.
-- Its own file chooser, a man page (`man aicove`), and a SlackBuild.
+- Its own file chooser, so it needs no file manager.
 
 ## Since v0.3
 

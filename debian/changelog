@@ -1,0 +1,11 @@
+aicove (1.0.0) unstable; urgency=medium
+
+  * AIcove in C: one native X11 program, no Python, no Qt. Personas, chats,
+    Writing, jobs, pictures and voice through optional servers.
+  * Settings → Machines: other computers' models, image servers, voices and
+    search over ssh (with AIcove or slynx there, or servers that run there by
+    themselves); Add a machine… connects a new one.
+  * Looks like the desktop: its GTK or KDE theme, or slynx's.
+  * A knowledge window per persona; its own file chooser; a man page.
+
+ -- overcatbe <1771834+overcatbe@users.noreply.github.com>  Thu, 03 Dec 2026 12:00:00 +0200

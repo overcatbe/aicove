@@ -1,0 +1,23 @@
+Source: aicove
+Section: x11
+Priority: optional
+Maintainer: overcatbe <1771834+overcatbe@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), meson, ninja-build, pkgconf,
+ libx11-dev, libxi-dev, libxft-dev, libxrender-dev, libfontconfig-dev, libxcomposite-dev,
+ libpng-dev, libjpeg-dev, libwebp-dev, libdbus-1-dev
+Standards-Version: 4.7.0
+Homepage: https://aicove.dev
+Rules-Requires-Root: no
+
+Package: aicove
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, curl
+Recommends: openssh-client, xdg-utils
+Suggests: llama.cpp
+Description: personas on your own models
+ AIcove is a small native X11 program for chats with personas that run on
+ local models through llama.cpp's llama-server. Each persona has a face, a
+ prompt, its models, chats, facts and knowledge, all in plain files. Writing
+ for long texts, scheduled jobs, pictures and voice through optional servers,
+ models on other machines over ssh. No browser, no Python, no network port of
+ its own. llama-server is not part of it.

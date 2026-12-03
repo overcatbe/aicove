@@ -12,9 +12,10 @@ Written in C on X11. One small program, nothing else to install. It looks like y
 the colours and font of your GTK theme (XFCE, MATE, Cinnamon, GNOME …), of KDE Plasma, or of
 slynx.
 
-> **The Python version** (PyQt6, up to 0.3) lives on in the
-> [`python-final`](https://github.com/overcatbe/aicove/tree/python-final) branch. AIcove's
-> personas and stories open in the C version as they are.
+> **AIcove 1.0 is a new program in C.** The Python version (PyQt6, up to 0.3) is no longer
+> supported; its code stays in the [`python-final`](https://github.com/overcatbe/aicove/tree/python-final)
+> branch. Your personas and stories open in the new one as they are: see
+> [Coming from the Python version](#coming-from-the-python-version).
 
 ## Why AIcove exists
 
@@ -66,7 +67,8 @@ complicated software platform.
   persona's folder, with a title you give them, and the History finds them again. Thinking is
   shown folded, Markdown and code are rendered. Per chat: style, thinking, length, web search,
   pictures, voice. Long chats are summarised; a persona keeps facts between chats (only the
-  ones you accept) and can have a knowledge folder.
+  ones you accept) and can have knowledge: files of this machine it works from (Add… in its
+  knowledge window).
 - **Personas**: a name, a face, a prompt, the models it likes, its own settings. It starts with
   two: **Buddy**, a friendly assistant who doesn't make things up, and **Balthazar the
   Unsupervised**, an ancient, grumpy and savage wizard.
@@ -81,6 +83,8 @@ complicated software platform.
   goes along with every question; export to Markdown, text, HTML, EPUB or Word, and Copy for AO3.
 - **File access for models**: a persona can be allowed to read files (system files too) and to
   write text files in folders you name, each change only after your OK. No commands.
+- **Other machines**: models, image servers, voices and search on another computer (a GPU box),
+  used from this one through ssh. See below.
 - **Settings**: Models (the ones on this machine and on your other machines, Hugging Face
   search and downloads), Machines (your other computers), Pictures, Voice and Search (SearXNG).
 
@@ -88,9 +92,22 @@ It does not contain llama.cpp. Install it yourself; Settings → Models points a
 
 ## Install
 
-Needs a C compiler, meson and ninja, and the libraries of X11 (libX11, libXi, libXft,
-libXrender, libXcomposite, fontconfig), libpng, libjpeg, libwebp and D-Bus. Every desktop
-Linux has them.
+From the [Releases page](https://github.com/overcatbe/aicove/releases), the package for your
+system:
+
+| System | File | Install (as root) |
+|---|---|---|
+| Slackware (-current) | `aicove-1.0.0-x86_64-1_SBo.txz` | `installpkg aicove-1.0.0-x86_64-1_SBo.txz` |
+| Debian 13, Ubuntu and the like | `aicove_1.0.0_amd64.deb` | `apt install ./aicove_1.0.0_amd64.deb` |
+| Arch, Manjaro | `aicove-1.0.0-1-x86_64.pkg.tar.zst` | `pacman -U aicove-1.0.0-1-x86_64.pkg.tar.zst` |
+
+A newer version later: the same with `upgradepkg` (Slackware), or the same command again.
+Slackware 15.0 builds it with the SlackBuild (`aicove-1.0.0.SlackBuild.tar.gz` on the same page,
+its README says how).
+
+Or from the source: a C compiler, meson and ninja, and the libraries of X11 (libX11, libXi,
+libXft, libXrender, libXcomposite, fontconfig), libpng, libjpeg, libwebp and D-Bus. Every
+desktop Linux has them.
 
     git clone https://github.com/overcatbe/aicove.git
     cd aicove
@@ -98,12 +115,25 @@ Linux has them.
     ninja -C build
     sudo ninja -C build install
 
-It installs `aicove`, its menu entry and icon, its themes and icons (`/usr/share/aicove`) and
-the two personas it starts with. To try it without installing: `build/aicove`.
+To try it without installing: `build/aicove`.
 
-The first start makes `~/AIcove` with Buddy and Balthazar in it. Settings → Models finds your
-models by itself (`~/models`, LM Studio's and llama.cpp's folders), or **Find models…** gets one
-from Hugging Face; **+** adds a model, **▷** starts it.
+It installs `aicove`, its menu entry and icon, its icons (`/usr/share/aicove`), the two personas
+it starts with and its man page (`man aicove`). It needs curl (every system has it) and, for other
+machines, ssh.
+
+The first start makes `~/AIcove` with Buddy and Balthazar in it. Settings → Models finds
+llama-server and your models by itself (`~/models`, `~/llama.cpp`, LM Studio's and llama.cpp's
+folders …), or **Find models…** gets one from Hugging Face; **+** adds a model, **▷** starts it.
+
+### Uninstall
+
+    removepkg aicove          (Slackware)
+    apt remove aicove         (Debian, Ubuntu)
+    pacman -R aicove          (Arch)
+    sudo ninja -C build uninstall    (built from the source)
+
+Your personas, chats and stories stay in `~/AIcove`, the settings in `~/.config/aicove`: delete
+them yourself if you want them gone.
 
 ### Getting llama.cpp
 
@@ -142,16 +172,61 @@ A model that doesn't fit the graphics card can run partly from normal RAM: it st
 slower. **Find models…** shows each file's size before it downloads, so pick one that fits.
 Which models are good changes every month; the sizes don't.
 
-### A big machine somewhere else
+### Other machines
 
-AIcove can start a model on another computer and chat with it from yours: put the big models on
-a GPU box, and use them from the laptop. That machine needs AIcove (or slynx) and its models
-set up there, and yours an ssh key for it that works without a password (`ssh gpubox true` must
-just work). Settings → Machines lists every `Host` in `~/.ssh/config`; **+** puts one into AIcove, and
-**Add a machine…** connects a new one (its key checked, AIcove's own key put there with its password,
-asked once and never kept, a `Host` added to `~/.ssh/config`). Its
-models show up in the list, run there, and come to this machine through an ssh tunnel, so the
-chat doesn't know the difference.
+Put the big models on a GPU box and use them from the laptop: AIcove starts a model on another
+computer and chats with it from yours, through an ssh tunnel, so the chat doesn't know the
+difference. The same for image servers, voices and search.
+
+Settings → Machines lists every `Host` in your `~/.ssh/config`; **+** puts one into AIcove.
+**Add a machine…** connects a new one: its key is shown to compare, AIcove's own key is put there
+(that machine's password is asked once and never kept), and a `Host` goes into `~/.ssh/config`.
+The other machine needs an ssh server and one of these:
+
+- **AIcove** (or [slynx](https://github.com/overcatbe/slynx)) with its models set up: everything,
+  started and stopped from here.
+- **Only a server that runs there by itself**: llama-server, LM Studio or Ollama (each of their
+  models shows up), AUTOMATIC1111 / Forge / sd-server, voxcpm-voices, SearXNG. It's used as it
+  is, never started or stopped from here.
+
+Nothing goes over the network unencrypted, and AIcove opens no port of its own.
+
+## Coming from the Python version
+
+AIcove 1.0 replaces the Python version (0.3 and older); both use `~/AIcove`. What to do:
+
+1. **Close the old AIcove.** If you want a safety copy first: `cp -a ~/AIcove ~/AIcove-old`.
+2. **Remove the old program** (its `install.sh` made these three; the folder you cloned it into
+   too):
+
+       rm -f ~/bin/aicove ~/.local/bin/aicove
+       rm -f ~/.local/share/applications/aicove.desktop
+       rm -f ~/Desktop/AIcove.desktop
+       rm -rf ~/aicove           (wherever you cloned it)
+
+   PyQt6, python-markdown and Pygments were installed for it; remove them with your package
+   manager if nothing else needs them.
+3. **Install AIcove 1.0** (above).
+
+What carries over by itself:
+
+- **Personas** (`~/AIcove/personas/`: `persona.txt`, the picture, knowledge, notes) and your
+  **stories** (`~/AIcove/writing/`): as they are.
+- **Tools** (`~/.config/aicove/tools/`): the same files; image servers, voices and SearXNG show
+  in Settings → Pictures, Voice and Search.
+
+What to do by hand:
+
+- **Models**: the old *launchers* are the new *models*, the same files. Rename the folder:
+  `mv ~/.config/aicove/launchers ~/.config/aicove/models`. Launchers that ran on another machine
+  (`host:`) aren't needed any more: put that machine into Settings → Machines instead.
+- **Settings**: `~/.config/aicove/config.toml` isn't read any more. llama-server and the models
+  folder are found by themselves; if not, set them in Settings → Models.
+- **Agents** became **jobs**, which belong to a persona: make them again with the clock button.
+  The old `~/AIcove/agents/` stays where it is.
+- **Old chats** in Python's format don't open; the new version starts fresh. They stay in the
+  folder.
+- **The git sync** of `~/AIcove` is gone: back it up the way you back up the rest of your home.
 
 ## Where things are
 
@@ -199,7 +274,8 @@ The window is the program; these are for cron, scripts and other machines.
 | `src/aicove/` | the program: chat, personas, jobs, Writing, pictures, voice, the file chooser |
 | `src/settings/` | the Settings window and its pages (Models, Machines, Pictures, Voice, Search), starting llama-server |
 | `lib/` | the toolkit (from [slynx](https://github.com/overcatbe/slynx)): windows, widgets, themes, icons; linked into the program |
-| `data/` | the themes, the icons, the personas it starts with |
+| `data/` | the icons, the personas it starts with, the man page |
+| `slackware/`, `debian/`, `packaging/arch/` | the packages; `.github/workflows/release.yml` builds them for every release |
 
 ## License
 

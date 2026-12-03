@@ -1,0 +1,116 @@
+# On every version tag (v1.0.0, …): packages for Slackware -current, Debian 13 and Arch, the source
+# tarball (and its MD5, for slackware/aicove.info) and the Slackware build files, attached to a
+# GitHub release. Run by hand (Actions → release → Run workflow) it only builds, as a test.
+# A build that fails: its last step, "Errors", shows only what went wrong.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  slackware:
+    # Slackware -current (the unofficial image by an SBo admin), with our own SlackBuild, run the
+    # way a user runs it
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .txz in Slackware -current
+        run: |
+          ver=$(sed -n "s/^  version : '\([^']*\)',$/\1/p" meson.build | head -1)
+          git archive --prefix=aicove-$ver/ -o slackware/aicove-$ver.tar.gz HEAD
+          mkdir -p out
+          docker run --rm -v "$PWD:/src" -e VERSION=$ver aclemons/slackware:current-full bash -ec '
+            cd /src/slackware
+            set -o pipefail
+            PKGTYPE=txz OUTPUT=/src/out NINJAFLAGS="-k 0" ./aicove.SlackBuild 2>&1 | tee /src/out/build.log
+          '
+          ls -l out
+      - name: Errors
+        if: failure()
+        run: |
+          grep -n -E -B 3 -A 12 "FAILED:|error:|ERROR:|found: NO|undefined reference" out/build.log | head -600 || echo "no error lines found"
+      - uses: actions/upload-artifact@v4
+        with: { name: slackware, path: out/*.txz }
+
+  deb:
+    # Debian 13 (trixie)
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates build-essential debhelper \
+            meson ninja-build pkgconf \
+            libx11-dev libxi-dev libxft-dev libxrender-dev libfontconfig-dev libxcomposite-dev \
+            libpng-dev libjpeg-dev libwebp-dev libdbus-1-dev
+      - uses: actions/checkout@v4
+      - name: Build the .deb
+        shell: bash
+        run: |
+          mkdir -p out
+          set -o pipefail
+          dpkg-buildpackage -us -uc -b 2>&1 | tee out/build.log
+          mv ../aicove_*.deb out/
+          ls -l out
+      - name: Errors
+        if: failure()
+        run: |
+          grep -n -E -B 3 -A 12 "FAILED:|error:|ERROR:|found: NO|undefined reference|dpkg-[a-z]*: error" out/build.log | head -600 || echo "no error lines found"
+      - uses: actions/upload-artifact@v4
+        with: { name: deb, path: out/*.deb }
+
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git meson ninja \
+            libx11 libxi libxft libxrender fontconfig libxcomposite libpng libjpeg-turbo libwebp dbus
+      - uses: actions/checkout@v4
+      - name: Build the Arch package
+        shell: bash
+        run: |
+          ver=$(sed -n "s/^  version : '\([^']*\)',$/\1/p" meson.build | head -1)
+          git config --global --add safe.directory "$PWD"
+          # the PKGBUILD's source by its own name: makepkg takes it from here, nothing downloaded
+          git archive --prefix=aicove-$ver/ -o packaging/arch/aicove-$ver.tar.gz HEAD
+          useradd -m builder
+          chown -R builder packaging/arch
+          mkdir -p out
+          set -o pipefail
+          (cd packaging/arch && su builder -c "makepkg --nodeps --noconfirm") 2>&1 | tee out/build.log
+          mv packaging/arch/aicove-*.pkg.tar.zst out/
+          ls -l out
+      - name: Errors
+        if: failure()
+        run: |
+          grep -n -E -B 3 -A 12 "FAILED:|error:|ERROR:|found: NO|undefined reference|==> ERROR" out/build.log | head -600 || echo "no error lines found"
+      - uses: actions/upload-artifact@v4
+        with: { name: arch, path: out/*.pkg.tar.zst }
+
+  release:
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.slackware.result == 'success' && needs.arch.result == 'success' }}
+    needs: [slackware, deb, arch]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Source, its MD5, the Slackware build files
+        run: |
+          ver=${GITHUB_REF_NAME#v}
+          git archive --prefix=aicove-$ver/ -o dist/aicove-$ver.tar.gz HEAD
+          (cd dist && md5sum aicove-$ver.tar.gz > aicove-$ver.tar.gz.md5)
+          tar czf dist/aicove-$ver.SlackBuild.tar.gz --transform 's,^slackware,aicove,' slackware
+          ls -l dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
