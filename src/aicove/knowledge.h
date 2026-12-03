@@ -8,6 +8,13 @@
 void knowledge_dir(const Persona *p, char *out, size_t n);     /* <persona>/knowledge */
 /* how many files with text, about how many tokens they are */
 int knowledge_count(const Persona *p, long *tokens);
+/* the files with text: each one's name in the folder and about how many tokens; how many (free *out) */
+typedef struct {
+    char name[512];
+    long tokens;
+} KnowFile;
+int knowledge_files(const Persona *p, KnowFile **out);
+int knowledge_usable(const char *name);         /* a file knowledge can read (text, Markdown, PDF, EPUB, Word …) */
 /* text for the system prompt ("" none, malloc'd); *look_up: the tools are needed (too big for it) */
 char *knowledge_for_prompt(const Persona *p, int n_ctx, int tools_possible, int *look_up);
 SxJson *knowledge_tools(void);                  /* search_knowledge, read_knowledge (a new array) */

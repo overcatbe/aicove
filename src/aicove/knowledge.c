@@ -568,6 +568,28 @@ int knowledge_count(const Persona *p, long *tokens)
     return n;
 }
 
+int knowledge_files(const Persona *p, KnowFile **out)
+{
+    Item *it;
+    int n = texts(p, &it);
+    *out = n ? calloc((size_t) n, sizeof **out) : NULL;
+    if (n && !*out) {
+        items_free(it, n);
+        return 0;
+    }
+    for (int i = 0; i < n; i++) {
+        snprintf((*out)[i].name, sizeof (*out)[i].name, "%s", it[i].name);
+        (*out)[i].tokens = (long) ((double) chars(it[i].text, strlen(it[i].text)) * PER_CHAR);
+    }
+    items_free(it, n);
+    return n;
+}
+
+int knowledge_usable(const char *name)
+{
+    return ext_in(name, PLAIN) || ext_in(name, CONVERTED);
+}
+
 /* how many lines (str.splitlines) */
 static int count_lines(const char *t)
 {

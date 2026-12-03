@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include "../settings/window.h"
 #include "chooser.h"
+#include "knowwin.h"
 #include "askpass.h"
 #include "chat.h"
 #include "editor.h"
@@ -2648,7 +2649,7 @@ static void know_tip(int who)
     int n = knowledge_count(&A.p[who], &tokens);
     char how[300], num[32];
     if (!n)
-        snprintf(how, sizeof how, "%s", _("None yet. Put text, Markdown, PDF, EPUB or Word files into the folder this opens."));
+        snprintf(how, sizeof how, "%s", _("None yet: Add… text, Markdown, PDF, EPUB or Word files in the window this opens."));
     else {
         commas((int) tokens, num, sizeof num);
         snprintf(how, sizeof how, _("%d file(s), about %s tokens. Up to a quarter of the model's context goes into every "
@@ -2667,14 +2668,7 @@ static void know_clicked(SxWidget *w, void *d)
     (void) d;
     if (!A.np || !A.chosen)
         return;
-    char dir[1100];
-    knowledge_dir(&A.p[A.cur], dir, sizeof dir);
-    if (sx_mkdirs(dir, 0755) != 0) {
-        tell(_("Can't make %s"), dir);
-        return;
-    }
-    char *argv[] = { "xdg-open", dir, NULL };   /* the desktop\'s file manager */
-    sx_spawn(argv, NULL);
+    knowledge_window(A.app, &A.p[A.cur], chooser_self());   /* its files, Add…, into the trash */
 }
 
 static void never_clicked(SxWidget *w, void *d)
