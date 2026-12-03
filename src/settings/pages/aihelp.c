@@ -177,7 +177,7 @@ static void fill(void)
         Item *x = &P.it[P.n];
         x->remote = P.nr++;
         x->tool = -1;
-        x->port = r->port;
+        x->port = remote_local_port(r);
         int runs = remote_runs(r), up = remote_available(r->host);
         running += runs;
         /* TRANSLATORS: a list row; the tabs separate its columns, keep them */
@@ -233,7 +233,7 @@ static void on_action(SxWidget *w, int row, int act, void *d)
             sys_status(_("Starting it there …"));
             remote_start(r, msg, sizeof msg);
         } else if (kind == K_STOP) {
-            remote_stop_port(r->port, msg, sizeof msg);
+            remote_stop_port(remote_local_port(r), msg, sizeof msg);
         }
     } else if (x->tool >= 0) {
         Tool *t = &P.t[x->tool];

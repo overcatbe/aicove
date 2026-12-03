@@ -71,6 +71,13 @@ static struct {
     int *tools;                     /* each persona's chat: the tools it may use (TOOL_*) */
     SxWidget *tool_btn[4];          /* Web, Pictures, Voice, Thinking: lit when on (for the chat shown) */
     SxWidget *len_drop, *style_drop;    /* the chat's length and style ("Length", "Style": as set) */
+    /* where Pictures and Voice are made: here, or one of your other machines (Settings → Machines);
+     * shown beside their switch only when there's a choice */
+    SxWidget *from_drop[2];
+    char from_host[2][9][64];       /* [0] "here", then the machines that have one */
+    const char *from_names[2][9];
+    char from_label[2][9][80];
+    int from_n[2];
     int bar;                        /* the persona bar is open */
     int badge_timer;                /* watching for you to scroll down to the answer, 0 none */
     SxWidget **chats;               /* one per persona, only the chosen one shown */
@@ -635,6 +642,50 @@ static void check_model(void)
 }
 
 /* slynxsys's models into the dropdown (read anew: they may have changed there) */
+/* ---- where pictures and voice are made (the dropdowns beside their switches) ---- */
+static const char *const FROM_KEY[2] = { "pictures-from", "voice-from" };
+static const char *const PIC_PREFIX[] = { "pictures", "image", "sd-", NULL };
+static const char *const VOICE_PREFIX[] = { "voice", "tts", "speech", NULL };
+
+static void load_sources(void)
+{
+    if (!A.from_drop[0])
+        return;
+    for (int k = 0; k < 2; k++) {
+        char hosts[8][64];
+        int nh = remote_helper_hosts(k ? VOICE_PREFIX : PIC_PREFIX, hosts, 8), n = 0, sel = 0;
+        const char *want = sx_setting_get("ai", FROM_KEY[k]);
+        snprintf(A.from_host[k][n], 64, "here");
+        /* TRANSLATORS: where pictures / voice are made: this computer */
+        snprintf(A.from_label[k][n], 80, "%s", _("here"));
+        A.from_names[k][n] = A.from_label[k][n];
+        n++;
+        for (int i = 0; i < nh; i++) {
+            snprintf(A.from_host[k][n], 64, "%s", hosts[i]);
+            snprintf(A.from_label[k][n], 80, "🖥 %s", hosts[i]);
+            A.from_names[k][n] = A.from_label[k][n];
+            if (want && !strcmp(want, hosts[i]))
+                sel = n;
+            n++;
+        }
+        A.from_n[k] = n;
+        sx_dropdown_set_items(A.from_drop[k], A.from_names[k], n, sel);
+        sx_widget_show(A.from_drop[k], A.np && A.chosen && n > 1);
+    }
+    sx_window_relayout(A.win);
+}
+
+static void from_changed(SxWidget *w, void *d)
+{
+    int k = (int) (intptr_t) d, i = sx_dropdown_get(w);
+    if (i < 0 || i >= A.from_n[k])
+        return;
+    sx_setting_put("ai", FROM_KEY[k], A.from_host[k][i]);
+    sx_settings_save(A.app, "ai");
+    tell(k ? _("Voice: from %s now") : _("Pictures: made %s now"),
+         i ? A.from_label[k][i] : _("here"));
+}
+
 static void load_models(void)
 {
     char was[160] = "";             /* the one chosen: "id" here, "host/id" another machine's */
@@ -679,6 +730,7 @@ static void load_models(void)
             sel = A.nl + i;
     }
     sx_dropdown_set_items(A.mdrop, names, n_entries(), n_entries() ? sel : -1);
+    load_sources();                 /* the other machines answered: their image servers and voices too */
 }
 
 /* the other machines asked again, in the background; the list follows when they've answered */
@@ -2580,6 +2632,9 @@ static void show_tools(void)
     }
     sx_widget_show(A.len_drop, on);
     sx_widget_show(A.style_drop, on);
+    for (int k = 0; k < 2; k++)       /* only when there's a choice */
+        if (A.from_drop[k])
+            sx_widget_show(A.from_drop[k], on && A.from_n[k] > 1);
     if (on) {
         sx_dropdown_set(A.len_drop, CHAT_LENGTH(A.tools[A.cur]));
         sx_dropdown_set(A.style_drop, CHAT_STYLE(A.tools[A.cur]));
@@ -3163,6 +3218,11 @@ static void layout(SxWindow *w, void *d)
         sx_widget_size(A.tool_btn[k], &pw, &ph);
         sx_widget_place(A.tool_btn[k], tx, ry + (ch - ph) / 2, pw, ph);
         tx += pw + p;
+        if ((k == 1 || k == 2) && A.from_drop[k - 1]->visible) {   /* Pictures / Voice: where */
+            int fw = sx_px(A.app, 110);
+            sx_widget_place(A.from_drop[k - 1], tx - p / 2, ry, fw, ch);
+            tx += fw + p;
+        }
     }
     int ddw = sx_px(A.app, 130);
     sx_widget_place(A.len_drop, tx + p, ry, ddw, ch);
@@ -3508,6 +3568,12 @@ int main(int argc, char **argv)
     for (int k = 0; k < 4; k++) {
         A.tool_btn[k] = pill_new(A.win, tnames[k]);
         sx_widget_on_change(A.tool_btn[k], tool_clicked, (void *) (intptr_t) k);
+    }
+    for (int k = 0; k < 2; k++) {
+        const char *here[1] = { _("here") };
+        A.from_drop[k] = sx_dropdown_new(A.win, here, 1, 0);
+        sx_widget_on_change(A.from_drop[k], from_changed, (void *) (intptr_t) k);
+        sx_widget_show(A.from_drop[k], 0);
     }
     const char *lens[4] = { _("Length"), _("Short"), _("Medium"), _("Long") };
     const char *styles[4] = { _("Style"), _("Factual"), _("Creative"), _("Story") };

@@ -32,6 +32,10 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <stdint.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -364,6 +368,20 @@ int remote_known(RemoteItem *items, int max)
 }
 
 /* ---- tunnels ---- */
+/* where another machine's thing is reached here: a model on llama-server's own port (one model runs
+ * at a time, chat programs look there); a helper on a port of its own, the same every time for
+ * that machine and helper, so this machine's own image server (7860) and the other's (2xx60) can
+ * run side by side */
+int remote_local_port(const RemoteItem *it)
+{
+    if (it->kind == RK_MODEL)
+        return it->port;
+    unsigned h = 5381;
+    for (const char *c = it->host; *c; c++)
+        h = h * 33 + (unsigned char) *c;
+    return 20000 + (int) (h % 400) * 100 + it->port % 100;
+}
+
 static void tunnel_file(int port, char *out, size_t n)
 {
     char dir[1024];
@@ -472,23 +490,18 @@ int remote_start(const RemoteItem *it, char *msg, int len)
 {
     /* whatever runs here on that port goes first: a tunnel, a model, a helper */
     char h[64], i[96];
-    if (remote_tunnel(it->port, h, sizeof h, i, sizeof i)) {
+    int local = remote_local_port(it);
+    if (remote_tunnel(local, h, sizeof h, i, sizeof i)) {
         if (!strcmp(h, it->host) && !strcmp(i, it->id)) {
             snprintf(msg, (size_t) len, "%s runs.", it->name);
             return 1;
         }
-        remote_stop_port(it->port, msg, len);
+        remote_stop_port(local, msg, len);
     }
-    if (it->port == LLAMA_PORT && llama_running(NULL, 0)) {
+    if (it->kind == RK_MODEL && llama_running(NULL, 0)) {     /* one model at a time: ours goes first */
         llama_stop(msg, len);
         for (int k = 0; k < 200 && llama_running(NULL, 0); k++)
             usleep(100000);
-    } else if (it->port != LLAMA_PORT) {
-        static Tool t[TOOL_MAX];
-        int nt = tools_load(t, TOOL_MAX);
-        for (int k = 0; k < nt; k++)
-            if (port_of(t[k].address) == it->port && tool_state(&t[k]) >= TOOL_STARTING)
-                tool_stop(&t[k], msg, len);
     }
     char cmd[200], *out = NULL;
     snprintf(cmd, sizeof cmd, "start --keep '%s'", it->id);
@@ -504,7 +517,8 @@ int remote_start(const RemoteItem *it, char *msg, int len)
     sx_run_free(out);
     /* the tunnel: its own process, its own session */
     char spec[64], dir[1024], path[1200];
-    snprintf(spec, sizeof spec, "%d:127.0.0.1:%d", it->port, it->port);
+    /* 127.0.0.1 only: taken there, it fails (not half-working on ::1 beside someone else's server) */
+    snprintf(spec, sizeof spec, "127.0.0.1:%d:127.0.0.1:%d", local, it->port);
     remote_dir(dir, sizeof dir);
     sx_mkdirs(dir, 0755);
     int pfd[2];
@@ -542,21 +556,41 @@ int remote_start(const RemoteItem *it, char *msg, int len)
         snprintf(msg, (size_t) len, "The tunnel to %s didn't start.", it->host);
         return 0;
     }
-    tunnel_file(it->port, path, sizeof path);
+    /* did it hold? ssh opens the port after logging in (a second or so); ExitOnForwardFailure ends it
+     * when the port is taken here */
+    int up = 0;
+    for (int k = 0; k < 100 && !up; k++) {
+        usleep(100000);
+        if (kill(tunnel, 0) != 0)
+            break;
+        int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t) local) };
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        up = fd >= 0 && connect(fd, (struct sockaddr *) &a, sizeof a) == 0;
+        if (fd >= 0)
+            close(fd);
+    }
+    if (!up) {
+        if (kill(tunnel, 0) == 0)
+            kill(tunnel, SIGTERM);
+        snprintf(msg, (size_t) len, "The tunnel to %s didn't open (port %d here taken?).", it->host, local);
+        return 0;
+    }
+    tunnel_file(local, path, sizeof path);
     FILE *f = fopen(path, "we");
     if (f) {
         fprintf(f, "%d %s %s\n", (int) tunnel, it->host, it->id);
         fclose(f);
     }
     char stamp[1200];               /* just started: it counts as used */
-    used_file(it->port, stamp, sizeof stamp);
+    used_file(local, stamp, sizeof stamp);
     sx_mkdirs_for(stamp, 0755);
     int fd = open(stamp, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
     if (fd >= 0) {
         futimens(fd, NULL);
         close(fd);
     }
-    watch_tunnel(it->port, tunnel);
+    watch_tunnel(local, tunnel);
     snprintf(msg, (size_t) len, "%s starts on %s.", it->name, it->host);
     return 1;
 }
@@ -723,10 +757,17 @@ int remote_use(SxApp *app, const char *host, int on)
 /* ---- another machine's helper as one of our tools ---- */
 int remote_helper_tool(const char *const *prefixes, Tool *out)
 {
+    return remote_helper_tool_on(prefixes, NULL, out);
+}
+
+int remote_helper_tool_on(const char *const *prefixes, const char *host, Tool *out)
+{
     static RemoteItem it[REMOTE_MAX];
     int n = remote_known(it, REMOTE_MAX), pick = -1;
     for (int i = 0; i < n; i++) {
         if (it[i].kind == RK_MODEL || !it[i].present || !remote_available(it[i].host))
+            continue;
+        if (host && strcmp(it[i].host, host))
             continue;
         int is = 0;
         for (int k = 0; prefixes[k] && !is; k++)
@@ -734,7 +775,7 @@ int remote_helper_tool(const char *const *prefixes, Tool *out)
         if (!is)
             continue;
         char h[64], id[96];             /* the one whose tunnel runs first */
-        if (remote_tunnel(it[i].port, h, sizeof h, id, sizeof id) && !strcmp(h, it[i].host) &&
+        if (remote_tunnel(remote_local_port(&it[i]), h, sizeof h, id, sizeof id) && !strcmp(h, it[i].host) &&
             !strcmp(id, it[i].id)) {
             pick = i;
             break;
@@ -747,7 +788,7 @@ int remote_helper_tool(const char *const *prefixes, Tool *out)
     memset(out, 0, sizeof *out);
     snprintf(out->id, sizeof out->id, "%s", it[pick].id);
     snprintf(out->title, sizeof out->title, "%.100s (%.20s)", it[pick].name, it[pick].host);
-    snprintf(out->address, sizeof out->address, "http://127.0.0.1:%d", it[pick].port);
+    snprintf(out->address, sizeof out->address, "http://127.0.0.1:%d", remote_local_port(&it[pick]));
     snprintf(out->remote, sizeof out->remote, "%s", it[pick].host);
     return 1;
 }
@@ -767,5 +808,42 @@ int remote_find(const char *host, const char *id, RemoteItem *out)
 int remote_runs(const RemoteItem *it)
 {
     char h[64], id[96];
-    return remote_tunnel(it->port, h, sizeof h, id, sizeof id) && !strcmp(h, it->host) && !strcmp(id, it->id);
+    return remote_tunnel(remote_local_port(it), h, sizeof h, id, sizeof id) && !strcmp(h, it->host) &&
+           !strcmp(id, it->id);
+}
+
+void remote_used(int local)
+{
+    char stamp[1200];
+    used_file(local, stamp, sizeof stamp);
+    sx_mkdirs_for(stamp, 0755);
+    int fd = open(stamp, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        futimens(fd, NULL);
+        close(fd);
+    }
+}
+
+void remote_tool_used(const Tool *t)
+{
+    if (*t->remote)
+        remote_used(port_of(t->address));
+}
+
+int remote_helper_hosts(const char *const *prefixes, char (*hosts)[64], int max)
+{
+    static RemoteItem it[REMOTE_MAX];
+    int n = remote_known(it, REMOTE_MAX), nh = 0;
+    for (int i = 0; i < n && nh < max; i++) {
+        if (it[i].kind == RK_MODEL || !it[i].present || !remote_available(it[i].host))
+            continue;
+        int is = 0, dup = 0;
+        for (int k = 0; prefixes[k] && !is; k++)
+            is = !strncmp(it[i].id, prefixes[k], strlen(prefixes[k]));
+        for (int k = 0; k < nh && !dup; k++)
+            dup = !strcmp(hosts[k], it[i].host);
+        if (is && !dup)
+            snprintf(hosts[nh++], 64, "%s", it[i].host);
+    }
+    return nh;
 }

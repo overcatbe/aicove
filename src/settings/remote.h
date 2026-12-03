@@ -55,7 +55,12 @@ int remote_problems(const char *host, char (*out)[300], int max);   /* what it s
 /* the first helper of that kind on a machine that answered (the one whose tunnel runs first), as one of
  * our tools: its address the tunnel's, its remote the machine; 0 none */
 int remote_helper_tool(const char *const *prefixes, Tool *out);
+int remote_helper_tool_on(const char *const *prefixes, const char *host, Tool *out);   /* that machine's only */
+int remote_helper_hosts(const char *const *prefixes, char (*hosts)[64], int max);   /* the machines that have one */
+void remote_tool_used(const Tool *t);                       /* another machine's helper was used (its idle stop) */
 int remote_find(const char *host, const char *id, RemoteItem *out);  /* one machine's item, as last asked */
 int remote_runs(const RemoteItem *it);                      /* its tunnel runs here */
+int remote_local_port(const RemoteItem *it);                /* where it's reached here (a helper: a port of its own) */
+void remote_used(int local);                                /* it was used now: its idle stop counts from here */
 
 #endif

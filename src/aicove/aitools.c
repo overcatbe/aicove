@@ -360,9 +360,23 @@ static int save_picture(const char *json, const char *dir, char *rel, size_t n, 
 static const char *const SEARCH_KIND[] = { "searxng", NULL };
 static const char *const PICTURE_KIND[] = { "pictures", "image", "sd-", NULL };
 
+/* where pictures are made: Settings' "pictures-from" (the chat's dropdown): "" or "here" this
+ * machine (another machine's when it has none), else that machine only */
+static int pictures_elsewhere(char *host, size_t n)
+{
+    const char *v = sx_setting_get("ai", "pictures-from");
+    if (!v || !*v || !strcmp(v, "here"))
+        return 0;
+    snprintf(host, n, "%s", v);
+    return 1;
+}
+
 /* the tool of that kind: the one that runs, else the first; 0 none */
 static int find_tool(const char *const *kind, Tool *out)
 {
+    char host[64];
+    if (kind == PICTURE_KIND && pictures_elsewhere(host, sizeof host))
+        return remote_helper_tool_on(kind, host, out);
     static Tool t[TOOL_MAX];
     int nt = tools_load(t, TOOL_MAX), first = -1;
     for (int i = 0; i < nt; i++) {
@@ -541,6 +555,9 @@ static int prepare(Call *c, const char *name, const char *args, char *why, size_
         } else {
             snprintf(c->addr, sizeof c->addr, "%s", c->tool.address);
             snprintf(c->desc, sizeof c->desc, "%s", d);
+            if (*c->tool.remote)
+                snprintf(c->note, sizeof c->note, "painting on %s …", c->tool.remote);
+            remote_tool_used(&c->tool);
             snprintf(c->shape, sizeof c->shape, "%s", sh && *sh ? sh : SHAPES[0].name);
             if (!me)                /* its face only when it's in the picture */
                 *c->lora = 0;
@@ -577,9 +594,10 @@ static char *result_of(Call *c, int code, const char *out, char *pic, size_t pn)
         return strdup(err);
     char side[1500], text[4600];        /* how it was made, beside it: to make it again */
     snprintf(side, sizeof side, "%s/%s.txt", c->dir, pic);
-    snprintf(text, sizeof text, "shape: %s\nseed: %ld\nlora: %s\nfacefix: %s\n\n%s\n", c->shape, c->seed, c->lora,
-             c->facefix ? "on" : "off", c->desc);
+    snprintf(text, sizeof text, "shape: %s\nseed: %ld\nlora: %s\nfacefix: %s\nmade on: %s\n\n%s\n", c->shape, c->seed,
+             c->lora, c->facefix ? "on" : "off", *c->tool.remote ? c->tool.remote : "this machine", c->desc);
     text_write(side, text);
+    remote_tool_used(&c->tool);         /* its idle stop counts from the end of the picture */
     return strdup("Done: the picture is shown in the chat.");
 }
 

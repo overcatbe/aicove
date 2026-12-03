@@ -340,7 +340,7 @@ int tool_stop(const Tool *t, char *msg, int len)
             snprintf(msg, (size_t) len, "%s", _("Nothing runs there."));
             return 1;
         }
-        return remote_stop_port(it.port, msg, len);
+        return remote_stop_port(remote_local_port(&it), msg, len);
     }
     if (*t->stop) {
         if (t->terminal)
