@@ -14,10 +14,36 @@ slynx.
 
 <p align="center"><img src="assets/screenshot.png" alt="AIcove: a chat with Buddy, a picture of a sunset on Mars" width="700"></p>
 
-> **AIcove 1.0 is a new program in C.** The Python version (PyQt6, up to 0.3) is no longer
-> supported; its code stays in the [`python-final`](https://github.com/overcatbe/aicove/tree/python-final)
-> branch. Your personas and stories open in the new one as they are: see
-> [Coming from the Python version](#coming-from-the-python-version).
+> ### New: AIcove 1.0 is written in C
+>
+> AIcove is a new program now: one small native program in C instead of Python and Qt. It starts
+> at once, needs nothing else installed and looks like your desktop. The Python version (0.3 and
+> older) is no longer supported.
+>
+> **Coming from the Python version:** back up your `~/AIcove` folder first
+> (`cp -a ~/AIcove ~/AIcove-old`), remove the old program, then install the C version from the
+> [Releases page](https://github.com/overcatbe/aicove/releases). Your personas and stories carry
+> over; [Coming from the Python version](#coming-from-the-python-version) says how, step by step.
+>
+> **New in it:**
+>
+> - **Your other machines**: use the models, image servers, voices and search of another computer
+>   (a GPU box) through an **ssh tunnel**, encrypted; AIcove opens no port of its own. With AIcove or
+>   slynx there, AIcove starts and stops them; servers that already run there by themselves
+>   (llama-server, LM Studio, Ollama, Forge, SearXNG …) are found and used as they are
+> - **Add a machine…**: a wizard that connects a new computer: its key checked, AIcove's key put
+>   there with its password (asked once, never kept), and it's in your `~/.ssh/config`
+> - In the chat, **Pictures and Voice** come from this machine or another one, as you pick
+> - **Packages** for Slackware, Debian / Ubuntu and Arch, a SlackBuild and a man page
+> - It **looks like your desktop**: the colours and font of your GTK or KDE theme (or slynx's),
+>   and it follows when you change them
+> - **llama-server and your models are found by themselves**
+> - **Knowledge** in a window of its own: each persona's files, Add…, into the trash
+> - Its own **file chooser**, so it needs no file manager
+> - **Jobs** belong to a persona now and replace the agents
+
+The Python version's code stays in the [`python-final`](https://github.com/overcatbe/aicove/tree/python-final)
+branch.
 
 ## Why AIcove exists
 
