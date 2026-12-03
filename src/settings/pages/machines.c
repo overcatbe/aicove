@@ -75,7 +75,7 @@ static void read_machines(void)
 static void summary(const char *host, char *out, size_t n)
 {
     static RemoteItem it[REMOTE_MAX];
-    int ni = remote_known(it, REMOTE_MAX), models = 0, kinds[4] = { 0 };
+    int ni = remote_known_host(host, it, REMOTE_MAX), models = 0, kinds[4] = { 0 };
     for (int i = 0; i < ni; i++)
         if (!strcmp(it[i].host, host) && it[i].present) {
             models += it[i].kind == RK_MODEL;
@@ -143,7 +143,7 @@ static void fill(void)
         char why[300], prob[6][300];
         if (remote_available(x->name)) {
             static RemoteItem it[REMOTE_MAX];
-            int ni = remote_known(it, REMOTE_MAX);
+            int ni = remote_known_host(x->name, it, REMOTE_MAX);
             static const char *const K[] = { N_("Text models"), N_("Pictures"), N_("Voice"), N_("Search") };
             for (int k = 0; k < 4 && l < sizeof d; k++) {
                 int first = 1;

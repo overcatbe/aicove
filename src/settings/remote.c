@@ -345,6 +345,24 @@ int remote_available(const char *host)
     return c == '1';
 }
 
+/* one machine's, as it said the last time it was asked (in use or not) */
+int remote_known_host(const char *host, RemoteItem *items, int max)
+{
+    char dir[1024], path[1200];
+    remote_dir(dir, sizeof dir);
+    snprintf(path, sizeof path, "%s/%s.json", dir, host);
+    FILE *f = fopen(path, "re");
+    if (!f)
+        return 0;
+    char *text = NULL;
+    size_t cap = 0;
+    ssize_t got = getdelim(&text, &cap, '\0', f);
+    fclose(f);
+    int n = got > 0 ? parse_items(host, text, items, max) : 0;
+    free(text);
+    return n;
+}
+
 int remote_known(RemoteItem *items, int max)
 {
     char hosts[16][64], dir[1024];

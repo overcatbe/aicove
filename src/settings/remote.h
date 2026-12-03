@@ -31,7 +31,8 @@ int remote_machines(char (*hosts)[64], int max);            /* ai machines = box
 /* ask host (ssh, at most a few seconds); its items into items, kept for remote_known; how many,
  * -1 unavailable */
 int remote_ask(const char *host, RemoteItem *items, int max);
-int remote_known(RemoteItem *items, int max);               /* every machine's, as last asked */
+int remote_known(RemoteItem *items, int max);
+int remote_known_host(const char *host, RemoteItem *items, int max);   /* one machine's (in use or not) */               /* every machine's, as last asked */
 /* asking in the background: ssh's arguments (buf holds the command there), then its answer kept */
 void remote_ask_argv(const char *host, char *argv[8], char *buf, size_t n);
 int remote_store(const char *host, int code, const char *out);     /* 1: it answered */
