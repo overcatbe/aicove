@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include "../settings/window.h"
 #include "chooser.h"
+#include "askpass.h"
 #include "chat.h"
 #include "editor.h"
 #include "face.h"
@@ -3360,6 +3361,8 @@ int main(int argc, char **argv)
     sx_language_init();
     if (argc > 1 && !strcmp(argv[1], "--choose"))   /* AIcove as its own file chooser (chooser.c) */
         return chooser_main(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "--askpass"))  /* ssh's password question (askpass.c) */
+        return askpass_main(argc, argv);
     if (argc > 2 && !strcmp(argv[1], "--ai")) {     /* another machine asks for its models (over ssh) */
         const char *what = argv[2];
         char msg[600] = "";

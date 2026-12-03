@@ -56,7 +56,7 @@ aicove_sources = [
   'src/aicove/aitools.c', 'src/aicove/picwin.c', 'src/aicove/plist.c', 'src/aicove/notice.c', 'src/aicove/md.c',
   'src/aicove/voice.c', 'src/aicove/longchat.c', 'src/aicove/knowledge.c', 'src/aicove/files.c',
   'src/aicove/writing.c', 'src/aicove/writewin.c', 'src/aicove/never.c', 'src/aicove/export.c',
-  'src/aicove/talk.c', 'src/aicove/suggest.c', 'src/aicove/memory.c', 'src/aicove/memwin.c', 'src/aicove/chooser.c',
+  'src/aicove/talk.c', 'src/aicove/suggest.c', 'src/aicove/memory.c', 'src/aicove/memwin.c', 'src/aicove/chooser.c', 'src/aicove/askpass.c',
   'src/settings/form.c', 'src/settings/dialog.c', 'src/settings/llama.c', 'src/settings/tools.c',
   'src/settings/remote.c', 'src/settings/ports.c', 'src/settings/tooldlg.c',
   'src/settings/pages/models.c', 'src/settings/pages/aihelp.c', 'src/settings/pages/machines.c',

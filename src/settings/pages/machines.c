@@ -16,9 +16,14 @@
 #define _GNU_SOURCE
 #include "../sys.h"
 #include "../remote.h"
+#include <ctype.h>
+#include <stdint.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define MAXM 64
 
@@ -36,7 +41,7 @@ static struct {
     char text[MAXM][500];
     const char *rows[MAXM];
     int act[MAXM][2];
-    SxWidget *head, *list, *details, *check;
+    SxWidget *head, *list, *details, *check, *add;
 } P;
 
 static int here(void)
@@ -241,6 +246,395 @@ static void on_check(SxWidget *w, void *d)
     fill();
 }
 
+/* ---- Add a machine: a new computer, connected step by step ----
+ *   1 its name, address, user, port      → its key fetched (ssh-keyscan), its fingerprint shown
+ *   2 "Yes, that's it"                    → into ~/.ssh/known_hosts; a key that works already
+ *                                           (yours, the agent's) is used; else ~/.ssh/aicove_<name>
+ *                                           is made and copied over: its password asked once, in
+ *                                           AIcove's own window (aicove --askpass), never kept
+ *   3 a Host block into ~/.ssh/config, ssh <name> tried without a password, the machine into
+ *     AIcove and asked what it has */
+enum { W_START, W_SCANNING, W_CONFIRM, W_WORKING };
+
+static struct {
+    SysDialog *d;
+    unsigned gen;                   /* this dialog's: a late answer for a closed one is dropped */
+    SxWidget *name, *address, *user, *port, *finger, *go;
+    int step, port_n, key_works;
+    char host[64], addr[128], usr[64], scan[8192], key[1024];
+} W;
+
+static int wiz_here(unsigned gen)
+{
+    return W.d && W.gen == gen;
+}
+
+static void wiz_say(const char *text)
+{
+    if (W.d)
+        sys_dialog_status(W.d, text);
+}
+
+static void wiz_gone(SysDialog *d, void *data)
+{
+    (void) d; (void) data;
+    memset(&W, 0, sizeof W);
+}
+
+static void home_file(const char *rel, char *out, size_t n)
+{
+    const char *h = getenv("HOME");
+    snprintf(out, n, "%s/%s", h ? h : "", rel);
+}
+
+/* a plain word: letters, digits, . - _ (a name, a user, an address) */
+static int plain(const char *s, const char *more)
+{
+    if (!*s)
+        return 0;
+    for (; *s; s++)
+        if (!isalnum((unsigned char) *s) && !strchr(more, *s))
+            return 0;
+    return 1;
+}
+
+/* ssh's own argument for where it goes: user@address, its port apart */
+static void target(char *out, size_t n)
+{
+    snprintf(out, n, "%s@%s", W.usr, W.addr);
+}
+
+static void wiz_last_line(const char *out, char *line, size_t n)
+{
+    *line = 0;
+    for (const char *l = out ? out : ""; *l;) {
+        const char *e = strchr(l, '\n');
+        size_t len = e ? (size_t) (e - l) : strlen(l);
+        if (len)
+            snprintf(line, n, "%.*s", (int) (len < n - 1 ? len : n - 1), l);
+        l = e ? e + 1 : l + len;
+    }
+}
+
+/* 3: the Host block, then ssh <name> without a password */
+static void wiz_tested(SxApp *app, int code, const char *out, void *data)
+{
+    (void) app;
+    unsigned gen = (unsigned) (uintptr_t) data;
+    if (!wiz_here(gen))
+        return;
+    if (code != 0) {
+        char line[300], msg[400];
+        wiz_last_line(out, line, sizeof line);
+        snprintf(msg, sizeof msg, _("ssh %s still asks for a password: %s"), W.host, line);
+        wiz_say(msg);
+        W.step = W_CONFIRM;
+        sx_widget_disable(W.go, 0);
+        return;
+    }
+    char host[64], msg[300];
+    snprintf(host, sizeof host, "%s", W.host);      /* the dialog's state goes with it */
+    remote_use(sys_app(), host, 1);
+    snprintf(msg, sizeof msg, _("%s is connected and in AIcove."), host);
+    sys_status(msg);
+    sys_dialog_close(W.d);
+    if (here()) {
+        read_machines();
+        for (int k = 0; k < P.n; k++)
+            if (!strcmp(P.h[k].name, host)) {
+                P.picked = k;
+                ask(k);
+            }
+        fill();
+    }
+}
+
+static int write_host_block(char *msg, size_t n)
+{
+    char path[1024], dir[1024];
+    home_file(".ssh", dir, sizeof dir);
+    mkdir(dir, 0700);
+    home_file(".ssh/config", path, sizeof path);
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    FILE *f = fd >= 0 ? fdopen(fd, "a") : NULL;
+    if (!f) {
+        snprintf(msg, n, _("~/.ssh/config can't be written."));
+        if (fd >= 0)
+            close(fd);
+        return 0;
+    }
+    /* a line of its own: the file may not end with one */
+    fprintf(f, "\n# %s (added by AIcove)\nHost %s\n    HostName %s\n    User %s\n", W.host, W.host, W.addr, W.usr);
+    if (W.port_n != 22)
+        fprintf(f, "    Port %d\n", W.port_n);
+    if (!W.key_works) {
+        char key[1100];
+        snprintf(key, sizeof key, "~/.ssh/aicove_%s", W.host);
+        fprintf(f, "    IdentityFile %s\n    IdentitiesOnly yes\n", key);
+    }
+    return fclose(f) == 0;
+}
+
+static void wiz_finish(void)
+{
+    char msg[300];
+    if (!write_host_block(msg, sizeof msg)) {
+        wiz_say(msg);
+        return;
+    }
+    wiz_say(_("Trying ssh without a password …"));
+    char *argv[] = { "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", W.host, "true", NULL };
+    if (sx_run_async(sys_app(), argv, NULL, NULL, SX_RUN_STDERR, wiz_tested, (void *) (uintptr_t) W.gen) < 0)
+        wiz_say(_("ssh couldn't be started."));
+}
+
+/* 2b: the key copied over (the password asked in AIcove's window) */
+static void wiz_copied(SxApp *app, int code, const char *out, void *data)
+{
+    (void) app;
+    unsigned gen = (unsigned) (uintptr_t) data;
+    if (!wiz_here(gen))
+        return;
+    if (code != 0) {
+        char line[300], msg[400];
+        wiz_last_line(out, line, sizeof line);
+        snprintf(msg, sizeof msg, _("The key couldn't be put there: %s"), *line ? line : _("cancelled"));
+        wiz_say(msg);
+        W.step = W_CONFIRM;
+        sx_widget_disable(W.go, 0);
+        return;
+    }
+    wiz_finish();
+}
+
+static void wiz_copy_key(void)
+{
+    char key[1100], pub[1200], self[1024] = "aicove";
+    snprintf(key, sizeof key, "%s/.ssh/aicove_%s", getenv("HOME") ? getenv("HOME") : "", W.host);
+    snprintf(pub, sizeof pub, "%s.pub", key);
+    if (access(key, F_OK) != 0) {
+        char *gen[] = { "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "aicove", "-f", key, NULL };
+        if (sx_run(gen, NULL, NULL, SX_RUN_QUIET, NULL) != 0) {
+            wiz_say(_("ssh-keygen couldn't make a key."));
+            return;
+        }
+    }
+    FILE *f = fopen(pub, "re");
+    if (!f || !fgets(W.key, sizeof W.key, f)) {
+        if (f)
+            fclose(f);
+        wiz_say(_("The new key can't be read."));
+        return;
+    }
+    fclose(f);
+    ssize_t k = readlink("/proc/self/exe", self, sizeof self - 1);
+    if (k > 0) {
+        self[k] = 0;
+        size_t len = strlen(self);              /* updated while running: the new one, same path */
+        if (len > 10 && !strcmp(self + len - 10, " (deleted)"))
+            self[len - 10] = 0;
+    }
+    /* our askpass: ssh runs "<self> --askpass PROMPT"; a tiny script passes the option */
+    char script[1100], env1[1200], port[16], to[200];
+    snprintf(script, sizeof script, "%s/.cache/aicove/askpass", getenv("HOME") ? getenv("HOME") : "");
+    sx_mkdirs_for(script, 0755);
+    FILE *s = fopen(script, "we");
+    if (!s) {
+        wiz_say(_("The password window can't be set up."));
+        return;
+    }
+    fprintf(s, "#!/bin/sh\nexec '%s' --askpass \"$1\"\n", self);
+    fclose(s);
+    chmod(script, 0700);
+    snprintf(env1, sizeof env1, "SSH_ASKPASS=%s", script);
+    snprintf(port, sizeof port, "%d", W.port_n);
+    target(to, sizeof to);
+    char *argv[] = { "env", env1, "SSH_ASKPASS_REQUIRE=force", "ssh", "-o", "StrictHostKeyChecking=yes",
+                     "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive",
+                     "-o", "NumberOfPasswordPrompts=1", "-o", "ConnectTimeout=10", "-p", port, to,
+                     "umask 077; mkdir -p ~/.ssh; k=$(cat); grep -qxF \"$k\" ~/.ssh/authorized_keys 2>/dev/null || "
+                     "printf '%s\\n' \"$k\" >> ~/.ssh/authorized_keys",
+                     NULL };
+    wiz_say(_("Putting AIcove's key there: type that machine's password in the window that opens."));
+    if (sx_run_async(sys_app(), argv, W.key, NULL, SX_RUN_STDERR, wiz_copied, (void *) (uintptr_t) W.gen) < 0)
+        wiz_say(_("ssh couldn't be started."));
+}
+
+/* 2a: does a key work already (yours, or the agent's)? */
+static void wiz_key_tried(SxApp *app, int code, const char *out, void *data)
+{
+    (void) app; (void) out;
+    unsigned gen = (unsigned) (uintptr_t) data;
+    if (!wiz_here(gen))
+        return;
+    W.key_works = code == 0;
+    if (W.key_works)
+        wiz_finish();
+    else
+        wiz_copy_key();
+}
+
+static void wiz_trust(void)
+{
+    char path[1024];
+    home_file(".ssh/known_hosts", path, sizeof path);
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (fd < 0 || write(fd, W.scan, strlen(W.scan)) != (ssize_t) strlen(W.scan)) {
+        if (fd >= 0)
+            close(fd);
+        wiz_say(_("~/.ssh/known_hosts can't be written."));
+        return;
+    }
+    close(fd);
+    W.step = W_WORKING;
+    sx_widget_disable(W.go, 1);
+    wiz_say(_("Connecting …"));
+    char port[16], to[200];
+    snprintf(port, sizeof port, "%d", W.port_n);
+    target(to, sizeof to);
+    char *argv[] = { "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+                     "-p", port, to, "true", NULL };
+    if (sx_run_async(sys_app(), argv, NULL, NULL, SX_RUN_STDERR, wiz_key_tried, (void *) (uintptr_t) W.gen) < 0)
+        wiz_say(_("ssh couldn't be started."));
+}
+
+/* 1: its key fetched: the fingerprint to compare */
+static void wiz_scanned(SxApp *app, int code, const char *out, void *data)
+{
+    (void) app;
+    unsigned gen = (unsigned) (uintptr_t) data;
+    if (!wiz_here(gen))
+        return;
+    W.scan[0] = 0;
+    for (const char *l = out ? out : ""; *l;) {     /* its key lines (not ssh-keyscan's # comments) */
+        const char *e = strchr(l, '\n');
+        size_t len = e ? (size_t) (e - l) + 1 : strlen(l);
+        if (*l != '#' && len > 1 && strlen(W.scan) + len < sizeof W.scan)
+            strncat(W.scan, l, len);
+        l += len;
+    }
+    sx_widget_disable(W.go, 0);
+    if (code != 0 || !W.scan[0]) {
+        W.step = W_START;
+        wiz_say(_("No answer from that address: is it on, and does it run an ssh server?"));
+        return;
+    }
+    if (W.scan[strlen(W.scan) - 1] != '\n')
+        strncat(W.scan, "\n", sizeof W.scan - strlen(W.scan) - 1);
+    char *fp = NULL;
+    char *argv[] = { "ssh-keygen", "-l", "-f", "-", NULL };
+    sx_run(argv, W.scan, NULL, SX_RUN_STDERR, &fp);
+    /* the one to compare: ED25519 (what every OpenSSH has), else the first; "SHA256:… (ED25519)" */
+    char one[300] = "", pick[300] = "";
+    for (const char *l = fp ? fp : ""; *l;) {
+        const char *e = strchr(l, '\n');
+        size_t len = e ? (size_t) (e - l) : strlen(l);
+        char line[400];
+        snprintf(line, sizeof line, "%.*s", (int) (len < 399 ? len : 399), l);
+        char bits[16], hash[200], rest[200];
+        if (sscanf(line, "%15s %199s %199[^\n]", bits, hash, rest) == 3) {
+            const char *kind = strrchr(rest, '(');
+            snprintf(one, sizeof one, "%s %s", hash, kind ? kind : "");
+            if (!*pick || (kind && !strcmp(kind, "(ED25519)")))
+                snprintf(pick, sizeof pick, "%s", one);
+        }
+        l = e ? e + 1 : l + len;
+    }
+    sx_run_free(fp);
+    char text[1500];
+    snprintf(text, sizeof text, "%s\n%s\n\n%s", _("Its key (on that machine, ssh-keygen -lf "
+                                                  "/etc/ssh/ssh_host_ed25519_key.pub shows the same):"),
+             pick, _("If that's the machine you mean: Yes, that's it."));
+    sx_para_set(W.finger, text);
+    sx_button_set_text(W.go, _("Yes, that's it"));
+    W.step = W_CONFIRM;
+    wiz_say("");
+    sx_window_relayout(form_window(sys_dialog_form(W.d)));
+}
+
+static void wiz_go(SxWidget *w, void *data)
+{
+    (void) w; (void) data;
+    if (W.step == W_CONFIRM) {
+        wiz_trust();
+        return;
+    }
+    if (W.step != W_START)
+        return;
+    snprintf(W.host, sizeof W.host, "%s", sx_entry_get(W.name));
+    snprintf(W.addr, sizeof W.addr, "%s", sx_entry_get(W.address));
+    snprintf(W.usr, sizeof W.usr, "%s", sx_entry_get(W.user));
+    W.port_n = atoi(sx_entry_get(W.port));
+    if (!plain(W.host, ".-_")) {
+        wiz_say(_("A name: letters, digits, . - _ (e.g. gpubox)."));
+        return;
+    }
+    for (int k = 0; k < P.n; k++)
+        if (!strcmp(P.h[k].name, W.host)) {
+            wiz_say(_("That name is in ~/.ssh/config already: + in the list puts it into AIcove."));
+            return;
+        }
+    if (!plain(W.addr, ".-_:[]")) {
+        wiz_say(_("The address: an IP address (192.168.1.50) or a name (box.local)."));
+        return;
+    }
+    if (!plain(W.usr, ".-_")) {
+        wiz_say(_("The user name on that machine."));
+        return;
+    }
+    if (W.port_n <= 0 || W.port_n > 65535)
+        W.port_n = 22;
+    char port[16];
+    snprintf(port, sizeof port, "%d", W.port_n);
+    char *argv[] = { "ssh-keyscan", "-T", "5", "-p", port, W.addr, NULL };
+    W.step = W_SCANNING;
+    sx_widget_disable(W.go, 1);
+    wiz_say(_("Asking the machine for its key …"));
+    if (sx_run_async(sys_app(), argv, NULL, NULL, SX_RUN_QUIET, wiz_scanned, (void *) (uintptr_t) W.gen) < 0) {
+        W.step = W_START;
+        sx_widget_disable(W.go, 0);
+        wiz_say(_("ssh-keyscan couldn't be started (is OpenSSH installed?)."));
+    }
+}
+
+static void wiz_cancel(SxWidget *w, void *data)
+{
+    (void) w;
+    sys_dialog_close(data);
+}
+
+static void on_add(SxWidget *w, void *d)
+{
+    (void) w; (void) d;
+    if (W.d) {
+        sys_dialog_raise(W.d);
+        return;
+    }
+    static unsigned gens;
+    memset(&W, 0, sizeof W);
+    W.gen = ++gens;
+    W.d = sys_dialog_new(N_("Add a machine"),
+                         N_("A computer on your network (a GPU box, another PC) that AIcove can use. It needs an ssh "
+                            "server, and AIcove or slynx for its models."),
+                         580, 480, wiz_gone, NULL);
+    SysForm *f = sys_dialog_form(W.d);
+    SxWindow *win = form_window(f);
+    W.name = sx_entry_new(win, "", _("a short name: gpubox"));
+    form_row(f, N_("Name"), W.name);
+    W.address = sx_entry_new(win, "", _("192.168.1.50 or box.local"));
+    form_row(f, N_("Address"), W.address);
+    const char *me = getenv("USER");
+    W.user = sx_entry_new(win, me ? me : "", _("your user there"));
+    form_row(f, N_("User"), W.user);
+    W.port = sx_entry_new(win, "22", NULL);
+    form_row(f, N_("ssh port"), W.port);
+    W.finger = sx_para_new(win, "", SX_LABEL_NORMAL);
+    form_wide(f, W.finger);
+    sys_dialog_button(W.d, _("Cancel"), SX_BUTTON_NORMAL, wiz_cancel);
+    W.go = sys_dialog_button(W.d, _("Connect"), SX_BUTTON_ACCENT, wiz_go);
+    sys_dialog_ready(W.d);
+}
+
 static void build(SysForm *f)
 {
     SxWindow *win = form_window(f);
@@ -254,15 +648,17 @@ static void build(SysForm *f)
                    "GPU box. They come from your ssh settings (~/.ssh/config). AIcove reaches them with ssh and "
                    "a key (never a password), starts things there and brings them here through an ssh tunnel, "
                    "so nothing goes over the network unencrypted. The other machine needs AIcove or slynx."));
-    form_group(f, G_NONE);
-    form_heading(f, N_("such empty"));
-    form_text(f, _("No machines in ~/.ssh/config yet."));
-    form_group(f, G_LIST);
     P.head = sx_label_new(win, "", SX_LABEL_HEADING);
     P.check = sx_button_new(win, _("Ask them all again"), SX_BUTTON_NORMAL);
+    P.add = sx_button_new(win, _("Add a machine…"), SX_BUTTON_ACCENT);
     sx_widget_on_change(P.check, on_check, NULL);
-    SxWidget *top[] = { P.check };
-    form_item(f, P.head, top, 1);
+    sx_widget_on_change(P.add, on_add, NULL);
+    SxWidget *top[] = { P.check, P.add };
+    form_item(f, P.head, top, 2);
+    form_group(f, G_NONE);
+    form_heading(f, N_("such empty"));
+    form_text(f, _("No machines in ~/.ssh/config yet: Add a machine… connects one."));
+    form_group(f, G_LIST);
     P.list = sx_list_new(win, NULL, 0, -1);
     sx_widget_on_change(P.list, on_pick, NULL);
     sx_list_on_action(P.list, on_action, NULL);

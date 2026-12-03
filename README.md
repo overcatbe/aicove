@@ -147,7 +147,9 @@ Which models are good changes every month; the sizes don't.
 AIcove can start a model on another computer and chat with it from yours: put the big models on
 a GPU box, and use them from the laptop. That machine needs AIcove (or slynx) and its models
 set up there, and yours an ssh key for it that works without a password (`ssh gpubox true` must
-just work). Settings → Machines lists every `Host` in `~/.ssh/config`; **+** puts one into AIcove: its
+just work). Settings → Machines lists every `Host` in `~/.ssh/config`; **+** puts one into AIcove, and
+**Add a machine…** connects a new one (its key checked, AIcove's own key put there with its password,
+asked once and never kept, a `Host` added to `~/.ssh/config`). Its
 models show up in the list, run there, and come to this machine through an ssh tunnel, so the
 chat doesn't know the difference.
 

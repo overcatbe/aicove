@@ -12,7 +12,8 @@ The Python version (up to 0.3) stays in the `python-final` branch.
   on slynx.
 - **Machines**: your other computers (from `~/.ssh/config`). Their models, image servers, voices
   and search show up in Models, Pictures, Voice and Search, run there and come here through an
-  ssh tunnel. Replaces the old per-machine launchers.
+  ssh tunnel. **Add a machine…** connects a new one: its key checked, AIcove's key put there (the
+  password asked once, never kept), a `Host` added to `~/.ssh/config`. Replaces the old launchers.
 - **Jobs** belong to a persona now and replace the agents.
 - Its own file chooser, a man page (`man aicove`), and a SlackBuild.
 
