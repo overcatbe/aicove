@@ -28,6 +28,7 @@ struct SxMenu {
     int n, cap;
     SxMenu *parent, *child;     /* while open: the one we came from, the one opened from us */
     SxWindow *win;
+    SxWidget *view;             /* the one widget in it (its data: this menu) */
     int x, y;                   /* where it is on the screen */
     int hot;                    /* the item under the mouse or picked with the keys, -1 none */
     Time opened;
@@ -201,6 +202,8 @@ static int item_at(SxMenu *m, int y)
 static void paint(SxWindow *w, SxCanvas *c, void *data)
 {
     SxMenu *m = data;
+    if (!m)                     /* closed, going */
+        return;
     SxApp *a = m->app;
     SxTheme *t = &a->theme;
     sx_fill(c, &t->border, 0, 0, w->w, w->h);
@@ -252,7 +255,15 @@ static void close_one(SxMenu *m)
     if (m->child)
         close_one(m->child);
     if (m->win) {
+        /* the window goes only after this event, and the menu may be freed before that (its owner's
+         * on_done): whatever still reaches the window (a mouse move queued behind the click, a
+         * redraw) must not find the menu any more */
         m->win->on_destroy = NULL;
+        m->win->on_outside = NULL;
+        m->win->data = NULL;
+        if (m->view)
+            m->view->data = NULL;
+        m->view = NULL;
         sx_window_close(m->win);
         m->win = NULL;
     }
@@ -322,6 +333,8 @@ static void view_motion(SxWidget *wd, int x, int y)
 {
     (void) x;
     SxMenu *m = wd->data;
+    if (!m)                     /* closed, going */
+        return;
     int i = item_at(m, y);
     if (i == m->hot)
         return;
@@ -338,7 +351,7 @@ static void view_release(SxWidget *wd, int x, int y, int inside)
     (void) x;
     SxMenu *m = wd->data;
     /* the release of the click that opened the menu isn't a choice */
-    if (!inside || root_of(m)->opened == 0)
+    if (!m || !inside || root_of(m)->opened == 0)
         return;
     int i = item_at(m, y);
     if (i >= 0)
@@ -348,7 +361,8 @@ static void view_release(SxWidget *wd, int x, int y, int inside)
 static void view_press(SxWidget *wd, int x, int y, int button)
 {
     (void) x; (void) y; (void) button;
-    root_of(wd->data)->opened = 1;      /* from now on a release chooses */
+    if (wd->data)
+        root_of(wd->data)->opened = 1;  /* from now on a release chooses */
 }
 
 /* keys arrive at the first menu (it has the keyboard); the deepest open one acts on them */
@@ -356,6 +370,8 @@ static int view_key(SxWidget *wd, KeySym ks, const char *text, unsigned state)
 {
     (void) text; (void) state;
     SxMenu *m = wd->data;
+    if (!m)
+        return 1;
     while (m->child)
         m = m->child;
     int dir = 0;
@@ -446,6 +462,7 @@ static void open_at(SxMenu *m, SxMenu *parent, int x, int y, Time t)
     view->cls = &VIEW;
     view->visible = view->focusable = 1;
     view->data = m;
+    m->view = view;
     sx_window_add(m->win, view);
     sx_widget_place(view, 0, 0, w, h);
     sx_window_focus(m->win, view);
