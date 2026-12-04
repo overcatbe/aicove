@@ -21,13 +21,20 @@ A model is one big file ending in `.gguf`. Open **Settings → Models**:
 - No model yet: **Find models…** searches Hugging Face. It shows each file's size before it
   downloads.
 
-**Which one fits?** The file has to fit into your memory, with some room to spare:
+**Which one fits?** Whatever fits in your memory. A model file is about as big as the memory it
+needs, plus 1–3 GB for the conversation. Rough sizes for common hardware (rules of thumb, not
+measurements):
 
-- **On the graphics card** (fast): the file smaller than its memory (VRAM). An 8 GB card: files
-  up to about 6 GB.
-- **Partly in RAM** (slower, but works): bigger files, as long as RAM and VRAM together hold it.
-- Of the files of one model, `Q4_K_M` is a good choice: small, and hardly worse than the big ones.
-  A 7B to 14B model is a good start on most machines.
+| Your machine | Comfortable model files |
+|---|---|
+| 8 GB graphics card | up to ~6 GB (about 7–9B models at Q4–Q6) |
+| 12–16 GB graphics card | up to ~12 GB (about 14–24B) |
+| 24 GB graphics card | up to ~20 GB (about 32B) |
+| No graphics card, 32–64 GB RAM | "MoE" models with few active parameters (such as 30B-A3B) run usefully on the CPU |
+| Unified memory, 96–128 GB (NVIDIA DGX Spark, AMD Ryzen AI Max, Apple) | the big ones: 70–120B and more |
+
+A model that doesn't fit the graphics card can run partly from normal RAM: it still works, just
+slower. Which models are good changes every month; the sizes don't.
 
 **Starting it:** **▷** next to the file starts it as it is. Above the list it then says which
 model runs, with **Stop** next to it. Better: **+** makes it one of *your models*, with a name and
