@@ -120,6 +120,8 @@ complicated software platform.
 
 It does not contain llama.cpp. Install it yourself; Settings → Models points at it.
 
+**How to use it, step by step: [the guide](docs/guide.md).**
+
 ## Install
 
 From the [Releases page](https://github.com/overcatbe/aicove/releases), the package for your
