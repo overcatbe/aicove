@@ -1,6 +1,6 @@
 # Maintainer: overcatbe <1771834+overcatbe@users.noreply.github.com>
 pkgname=aicove
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="Personas on your own models (llama.cpp): chats, writing, jobs, pictures and voice, in one small X11 program"
 arch=('x86_64' 'aarch64')

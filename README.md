@@ -27,6 +27,8 @@ slynx.
 >
 > **New in it:**
 >
+> - **1.0.1**: a menu bar at the top (Personas, Writing, Jobs, Settings), the persona's buttons with
+>   their names, Never write in Settings
 > - **Your other machines**: use the models, image servers, voices and search of another computer
 >   (a GPU box) through an **ssh tunnel**, encrypted; AIcove opens no port of its own. With AIcove or
 >   slynx there, AIcove starts and stops them; servers that already run there by themselves
@@ -125,12 +127,12 @@ system:
 
 | System | File | Install (as root) |
 |---|---|---|
-| Slackware (-current) | `aicove-1.0.0-x86_64-1_SBo.txz` | `installpkg aicove-1.0.0-x86_64-1_SBo.txz` |
-| Debian 13, Ubuntu and the like | `aicove_1.0.0_amd64.deb` | `apt install ./aicove_1.0.0_amd64.deb` |
-| Arch, Manjaro | `aicove-1.0.0-1-x86_64.pkg.tar.zst` | `pacman -U aicove-1.0.0-1-x86_64.pkg.tar.zst` |
+| Slackware (-current) | `aicove-1.0.1-x86_64-1_SBo.txz` | `installpkg aicove-1.0.1-x86_64-1_SBo.txz` |
+| Debian 13, Ubuntu and the like | `aicove_1.0.1_amd64.deb` | `apt install ./aicove_1.0.1_amd64.deb` |
+| Arch, Manjaro | `aicove-1.0.1-1-x86_64.pkg.tar.zst` | `pacman -U aicove-1.0.1-1-x86_64.pkg.tar.zst` |
 
 A newer version later: the same with `upgradepkg` (Slackware), or the same command again.
-Slackware 15.0 builds it with the SlackBuild (`aicove-1.0.0.SlackBuild.tar.gz` on the same page,
+Slackware 15.0 builds it with the SlackBuild (`aicove-1.0.1.SlackBuild.tar.gz` on the same page,
 its README says how).
 
 Or from the source: a C compiler, meson and ninja, and the libraries of X11 (libX11, libXi,

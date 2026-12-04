@@ -1,5 +1,12 @@
 # What's new
 
+## 1.0.1
+
+- **A menu bar** at the top: Personas, Writing, Jobs and Settings, each with its icon, in the
+  system's style.
+- The persona's buttons have their names: Edit, New chat, Delete, Chats, Jobs, Knowledge.
+- **Never write** is a tab in Settings now.
+
 ## 1.0.0: AIcove in C
 
 AIcove is now a native X11 program in C: one small program, no Python, no Qt. The Python version

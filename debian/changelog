@@ -1,3 +1,11 @@
+aicove (1.0.1) unstable; urgency=medium
+
+  * A menu bar at the top: Personas, Writing, Jobs, Settings, each with its
+    icon. The persona's buttons have their names. Never write is a tab in
+    Settings now.
+
+ -- overcatbe <1771834+overcatbe@users.noreply.github.com>  Fri, 04 Dec 2026 10:54:51 +0200
+
 aicove (1.0.0) unstable; urgency=medium
 
   * AIcove in C: one native X11 program, no Python, no Qt. Personas, chats,
