@@ -178,6 +178,7 @@ static void work_out(const char *model)
 
 void never_to(SxJson *req, const char *model)
 {
+    never_model(model);
     work_out(model);
     if (!C.n)
         return;
@@ -191,18 +192,24 @@ void never_to(SxJson *req, const char *model)
     sx_json_set(req, "logit_bias", bias);
 }
 
-/* ---- the window ---- */
+/* ---- its page in Settings ---- */
+static char RUN[300];               /* the model running when Settings was opened, or used last */
+
+void never_model(const char *model)
+{
+    snprintf(RUN, sizeof RUN, "%s", model ? model : "");
+}
+
 static struct {
-    SysDialog *d;
+    SysForm *f;
     SxWidget *box, *note;
-    char model[300];
 } W;
 
 static void say_what_cannot(void)
 {
     char t[2400];
-    work_out(W.model);
-    if (!*W.model)
+    work_out(RUN);
+    if (!*RUN)
         snprintf(t, sizeof t, "%s", _("No model runs: which words it can block shows once one does."));
     else if (!C.asked)
         snprintf(t, sizeof t, "%s", _("The model didn't say what its words are: nothing is blocked."));
@@ -213,57 +220,60 @@ static void say_what_cannot(void)
     sx_para_set(W.note, t);
 }
 
-static void gone(SysDialog *d, void *data)
-{
-    (void) d;
-    (void) data;
-    W.d = NULL;
-}
-
-static void save(SxWidget *w, void *data)
+static void on_edit(SxWidget *w, void *data)
 {
     (void) w;
     (void) data;
-    char path[1100], tmp[1200];
-    path_of(path, sizeof path);
-    snprintf(tmp, sizeof tmp, "%s.new", path);
-    const char *t = sx_textbox_get(W.box);
-    FILE *f = fopen(tmp, "we");
-    int ok = f && fputs(t, f) >= 0 && (!*t || t[strlen(t) - 1] == '\n' || fputc('\n', f) != EOF);
-    if (f && fclose(f))
-        ok = 0;
-    if (!ok || rename(tmp, path)) {
-        unlink(tmp);
-        sys_dialog_status(W.d, _("Couldn't save it."));
-        return;
-    }
-    say_what_cannot();
-    sys_dialog_status(W.d, _("Saved. It counts from the next message on."));
+    form_changed(W.f);
 }
 
-void never_window(const char *model)
+static void build(SysForm *f)
 {
-    snprintf(W.model, sizeof W.model, "%s", model ? model : "");
-    if (W.d) {
-        say_what_cannot();
-        sys_dialog_raise(W.d);
-        return;
-    }
-    W.d = sys_dialog_new(N_("Never write"), NULL, 560, 520, gone, NULL);
-    if (!W.d)
-        return;
-    SysForm *f = sys_dialog_form(W.d);
+    W.f = f;
     form_full_width(f);
     SxWindow *win = form_window(f);
     form_text(f, N_("Words no persona may use, one a line. The model has to choose another word. Phrases of several "
                     "words can't be blocked."));
-    char *text = list_text();
-    W.box = sx_textbox_new(win, text, 8);
-    free(text);
+    W.box = sx_textbox_new(win, "", 8);
+    sx_widget_on_change(W.box, on_edit, NULL);
     form_grow(f, W.box, 220);
     W.note = sx_para_new(win, "", SX_LABEL_DIM);
     form_wide(f, W.note);
-    say_what_cannot();
-    sys_dialog_button(W.d, N_("Save"), SX_BUTTON_ACCENT, save);
-    sys_dialog_ready(W.d);
 }
+
+static void load(SysForm *f)
+{
+    (void) f;
+    char *text = list_text();
+    sx_textbox_set(W.box, text);
+    free(text);
+    say_what_cannot();
+}
+
+static int apply(SysForm *f, char *msg, int len)
+{
+    (void) f;
+    char path[1100], tmp[1200];
+    path_of(path, sizeof path);
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    const char *t = sx_textbox_get(W.box);
+    FILE *fp = fopen(tmp, "we");
+    int ok = fp && fputs(t, fp) >= 0 && (!*t || t[strlen(t) - 1] == '\n' || fputc('\n', fp) != EOF);
+    if (fp && fclose(fp))
+        ok = 0;
+    if (!ok || rename(tmp, path)) {
+        unlink(tmp);
+        snprintf(msg, (size_t) len, "%s", _("Couldn't save it."));
+        return 0;
+    }
+    say_what_cannot();
+    snprintf(msg, (size_t) len, "%s", _("Saved. It counts from the next message on."));
+    return 1;
+}
+
+const SysPage page_never = {
+    .area = N_("AI"), .name = N_("Never write"), .id = "ai/never",
+    .words = "never write words block ban forbidden",
+    .about = "Words no persona may use.",
+    .build = build, .load = load, .apply = apply,
+};

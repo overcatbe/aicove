@@ -65,7 +65,6 @@ static struct {
     SxWidget *settings;             /* ⚙: Settings → Models */
     SxWidget *agent;                /* the agent: every persona's jobs */
     SxWidget *writing;              /* ✎: the Writing window */
-    SxWidget *never;                /* ⛔: the words no persona may use */
     SxWidget *clock;                /* the clock: the chosen persona's jobs */
     int chosen;                     /* a persona has been chosen (at the start: nobody) */
     char (*files)[CHAT_FILE];       /* each persona's chat: its file in chats/ ("" not saved yet) */
@@ -134,13 +133,37 @@ typedef struct {
     SxWidget base;
     SxImage *im;
     char tip[400];
+    char label[48];                 /* its name beside the icon ("" none: the icon alone) */
     int framed;                     /* a button's frame around it (the persona row) */
+    int menu;                       /* a word in the menu bar at the top: no icon, filled under the mouse */
 } Icon;
+
+#define MENU_ICON 18                /* a menu bar word's icon, px at scale 1 (as slynxsys's sidebar) */
+#define MENU_PAD 12                 /* room left and right of a menu bar word, px at scale 1 */
+
+/* the room between an icon and its name, and round them both */
+static int icon_gap(SxApp *a) { return sx_px(a, 6); }
 
 static void icon_paint(SxWidget *w, SxCanvas *c)
 {
     Icon *i = (Icon *) w;
     SxApp *a = w->win->app;
+    if (i->menu) {                  /* the menu bar: the word, filled under the mouse as the theme hovers */
+        if (w->hover || w->pressed) {
+            XftColor soft;
+            sx_color_mix(a, &a->theme.bg, &a->theme.fg, w->pressed ? a->theme.pressed : a->theme.hover, &soft);
+            sx_fill(c, &soft, w->x, w->y, w->w, w->h);
+            XftColorFree(a->dpy, a->visual, a->cmap, &soft);
+        }
+        int tx = w->x + sx_px(a, MENU_PAD);
+        if (i->im) {                /* its icon in front */
+            int isz = sx_px(a, MENU_ICON);
+            sx_image_draw(c, i->im, tx, w->y + (w->h - isz) / 2, isz, isz);
+            tx += isz + sx_px(a, 8);
+        }
+        sx_text(c, a->font, &a->theme.fg, tx, w->y + (w->h - sx_font_height(a->font)) / 2, i->label);
+        return;
+    }
     if (i->framed) {
         XftColor fill;
         sx_color_mix(a, &a->theme.surface, &a->theme.accent, w->pressed ? 30 : w->hover ? 15 : 0, &fill);
@@ -154,14 +177,30 @@ static void icon_paint(SxWidget *w, SxCanvas *c)
         XftColorFree(a->dpy, a->visual, a->cmap, &soft);
     }
     int s = icon_px(a);
+    if (!*i->label) {
+        if (i->im)
+            sx_image_draw(c, i->im, w->x + (w->w - s) / 2, w->y + (w->h - s) / 2, s, s);
+        return;
+    }
+    int x = w->x + icon_gap(a);     /* the icon, then its name */
     if (i->im)
-        sx_image_draw(c, i->im, w->x + (w->w - s) / 2, w->y + (w->h - s) / 2, s, s);
+        sx_image_draw(c, i->im, x, w->y + (w->h - s) / 2, s, s);
+    sx_text(c, a->font, &a->theme.fg, x + s + icon_gap(a), w->y + (w->h - sx_font_height(a->font)) / 2, i->label);
 }
 
 static void icon_size(SxWidget *w, int *width, int *height)
 {
     SxApp *a = w->win->app;
-    *width = *height = ((Icon *) w)->framed ? sx_control_height(a) + sx_px(a, 6) : icon_px(a) + sx_px(a, 4);
+    Icon *i = (Icon *) w;
+    *width = *height = i->framed ? sx_control_height(a) + sx_px(a, 6) : icon_px(a) + sx_px(a, 4);
+    if (i->menu) {
+        *width = sx_text_width(a, a->font, i->label) + 2 * sx_px(a, MENU_PAD)
+                 + (i->im ? sx_px(a, MENU_ICON) + sx_px(a, 8) : 0);
+        *height = sx_control_height(a);
+        return;
+    }
+    if (*i->label)
+        *width = icon_gap(a) + icon_px(a) + icon_gap(a) + sx_text_width(a, a->font, i->label) + 2 * icon_gap(a);
 }
 
 static void icon_motion(SxWidget *w, int x, int y)
@@ -451,6 +490,32 @@ static SxWidget *icon_button(SxWindow *win, const char *name, const char *tip)
     SxWidget *w = icon_new(win, name, tip);
     if (w)
         ((Icon *) w)->framed = 1;
+    return w;
+}
+
+/* a word in the menu bar at the top, its icon in front (slynx's own, else the icon theme's) */
+static SxWidget *menu_item(SxWindow *win, const char *icon, const char *label, const char *tip)
+{
+    Icon *i = calloc(1, sizeof *i);
+    if (!i)
+        return NULL;
+    i->base.cls = &ICON;
+    i->base.visible = 1;
+    i->menu = 1;
+    i->im = sx_icon_load_ours(win->app, icon, sx_px(win->app, MENU_ICON));
+    if (!i->im)
+        i->im = sx_icon_load(win->app, icon, sx_px(win->app, MENU_ICON));
+    snprintf(i->label, sizeof i->label, "%s", label);
+    snprintf(i->tip, sizeof i->tip, "%s", tip);
+    sx_window_add(win, &i->base);
+    return &i->base;
+}
+
+/* the same with its name beside the icon (the persona row) */
+static SxWidget *icon_named(SxWidget *w, const char *label)
+{
+    if (w)
+        snprintf(((Icon *) w)->label, sizeof ((Icon *) w)->label, "%s", label);
     return w;
 }
 static void show_chosen(void);
@@ -2547,6 +2612,7 @@ static void settings_clicked(SxWidget *w, void *d)
 {
     (void) w;
     (void) d;
+    never_model(A.running);         /* Never write's tab says what this model can't block */
     settings_open("models");
 }
 
@@ -2669,12 +2735,6 @@ static void know_clicked(SxWidget *w, void *d)
     if (!A.np || !A.chosen)
         return;
     knowledge_window(A.app, &A.p[A.cur], chooser_self());   /* its files, Add…, into the trash */
-}
-
-static void never_clicked(SxWidget *w, void *d)
-{
-    (void) w; (void) d;
-    never_window(A.running);
 }
 
 static void writing_clicked(SxWidget *w, void *d)
@@ -3104,7 +3164,7 @@ static int on_key(SxWindow *w, KeySym ks, unsigned state, void *d)
 #define PORTRAIT 110                /* the portrait, pixels at scale 1 */
 
 /* the general bar at the top: its height */
-static int top_bar_h(void) { return icon_px(A.app) + sx_px(A.app, 4); }   /* the icons and 2 px around them */
+static int top_bar_h(void) { return sx_control_height(A.app); }   /* a menu bar: as tall as a control */
 
 static void layout(SxWindow *w, void *d)
 {
@@ -3122,11 +3182,17 @@ static void layout(SxWindow *w, void *d)
     sx_widget_place(A.log_grip, 0, H - sx_px(A.app, 4), w->w, sx_px(A.app, 8));
     /* the general bar: personas left, slynxsys's AI settings right */
     int bw, bh;                     /* its icons fill it: no padding but their own 2 px */
-    sx_widget_place(A.settings, w->w - p - gh, 0, gh, gh);        /* all at the right */
-    sx_widget_place(A.menu, w->w - p - 2 * gh - sx_px(A.app, 4), 0, gh, gh);
-    sx_widget_place(A.agent, w->w - p - 3 * gh - sx_px(A.app, 8), 0, gh, gh);
-    sx_widget_place(A.writing, w->w - p - 4 * gh - sx_px(A.app, 12), 0, gh, gh);
-    sx_widget_place(A.never, w->w - p - 5 * gh - sx_px(A.app, 16), 0, gh, gh);
+    {                               /* from the left, each as wide as its icon and name */
+        SxWidget *top[] = { A.menu, A.writing, A.agent, A.settings };
+        int tx = p - sx_px(A.app, MENU_PAD);    /* the first icon in line with what's under it */
+        if (tx < 0)
+            tx = 0;
+        for (int i = 0; i < 4; i++) {
+            sx_widget_size(top[i], &bw, &bh);
+            sx_widget_place(top[i], tx, 0, bw, gh);
+            tx += bw;
+        }
+    }
     /* the persona list, under the general bar, when it's open */
     int cw = A.bar ? column_w() : 0, x = cw + p, rw = w->w - x - p;
     if (A.bar) {
@@ -3138,7 +3204,8 @@ static void layout(SxWindow *w, void *d)
     sx_widget_place(A.portrait, px, y0, ps, ps);
     int bx = px - p;                /* the buttons from the right, before the portrait */
     sx_widget_show(A.del, A.np && A.chosen && *A.files[A.cur]);     /* once the chat has a file */
-    SxWidget *btn[] = { A.edit, A.fresh, A.del, A.hist, A.clock, A.know };
+    /* placed from the right: so they read Edit, New chat, Delete, Chats, Jobs, Knowledge */
+    SxWidget *btn[] = { A.know, A.clock, A.hist, A.del, A.fresh, A.edit };
     for (int i = 0; i < 6 && A.chosen; i++) {
         if (!btn[i]->visible)
             continue;
@@ -3255,14 +3322,7 @@ static void paint(SxWindow *w, SxCanvas *c, void *d)
     SxTheme *t = &A.app->theme;
     int H = w->h - (A.log ? log_height(A.log) : 0), gh = top_bar_h();
     sx_fill(c, &t->bg, 0, 0, w->w, w->h);
-    /* the general bar: the sidebar's colour tinted with the accent, an accent line under it */
-    XftColor tint, line;
-    sx_color_mix(A.app, &t->sidebar, &t->accent, 12, &tint);
-    sx_color_mix(A.app, &t->sidebar, &t->accent, 60, &line);
-    sx_fill(c, &tint, 0, 0, w->w, gh);
-    sx_fill(c, &line, 0, gh - sx_px(A.app, 1), w->w, sx_px(A.app, 1));
-    XftColorFree(A.app->dpy, A.app->visual, A.app->cmap, &tint);
-    XftColorFree(A.app->dpy, A.app->visual, A.app->cmap, &line);
+    /* the menu bar at the top: the window's own background, nothing drawn of its own */
     if (A.bar)
         sx_fill(c, &t->sidebar, 0, gh, column_w(), H - gh);
 }
@@ -3495,22 +3555,20 @@ int main(int argc, char **argv)
     A.chat_title = sx_entry_new(A.win, "", _("Untitled chat (a title: type, Enter)"));
     sx_widget_on_change(A.chat_title, title_entered, NULL);
     sx_widget_show(A.chat_title, 0);
-    A.menu = icon_new(A.win, "avatar-default", _("Personas"));
+    A.menu = menu_item(A.win, "avatar-default", _("Personas"), _("Your personas: show or hide the list"));
     sx_widget_on_change(A.menu, menu_clicked, NULL);
-    A.edit = icon_button(A.win, "document-edit", _("Edit"));
+    A.edit = icon_named(icon_button(A.win, "document-edit", _("Edit this persona")), _("Edit"));
     sx_widget_on_change(A.edit, edit_clicked, NULL);
-    A.settings = icon_new(A.win, "configure", _("Settings"));
-    A.agent = icon_new(A.win, "system-run", _("Jobs"));
-    A.writing = icon_new(A.win, "accessories-text-editor", _("Writing"));
+    A.settings = menu_item(A.win, "configure", _("Settings"), _("Models, machines, pictures, voice, search, never write"));
+    A.agent = menu_item(A.win, "system-run", _("Jobs"), _("Every persona's jobs"));
+    A.writing = menu_item(A.win, "accessories-text-editor", _("Writing"), _("Stories, chapter by chapter"));
     sx_widget_on_change(A.writing, writing_clicked, NULL);
-    A.never = icon_new(A.win, "action-unavailable", _("Never write"));
-    sx_widget_on_change(A.never, never_clicked, NULL);
     sx_widget_on_change(A.agent, agent_clicked, NULL);
-    A.clock = icon_button(A.win, "appointment-soon", _("Jobs"));
+    A.clock = icon_named(icon_button(A.win, "appointment-soon", _("This persona's jobs")), _("Jobs"));
     sx_widget_on_change(A.clock, clock_clicked, NULL);
     sx_widget_on_change(A.settings, settings_clicked, NULL);
-    A.hist = icon_button(A.win, "text-x-log", _("Chats"));
-    A.know = icon_button(A.win, "folder-documents", _("Knowledge"));
+    A.hist = icon_named(icon_button(A.win, "text-x-log", _("This persona's saved chats")), _("Chats"));
+    A.know = icon_named(icon_button(A.win, "folder-documents", _("Knowledge")), _("Knowledge"));
     sx_widget_on_change(A.know, know_clicked, NULL);
     sx_widget_on_change(A.hist, hist_clicked, NULL);
     A.portrait = face_new(A.win, PORTRAIT);
@@ -3537,9 +3595,9 @@ int main(int argc, char **argv)
     A.mbutton = sx_button_new(A.win, _("Start"), SX_BUTTON_NORMAL);
     sx_widget_on_change(A.mbutton, mbutton_clicked, NULL);
     load_models();
-    A.fresh = icon_button(A.win, "list-add", _("New chat"));
+    A.fresh = icon_named(icon_button(A.win, "list-add", _("New chat")), _("New chat"));
     sx_widget_on_change(A.fresh, fresh_clicked, NULL);
-    A.del = icon_button(A.win, "edit-delete", _("Delete this chat"));
+    A.del = icon_named(icon_button(A.win, "edit-delete", _("Delete this chat")), _("Delete"));
     sx_widget_on_change(A.del, del_clicked, NULL);
     history_on_deleted(history_deleted);
     for (int i = 0; i < A.np; i++) {

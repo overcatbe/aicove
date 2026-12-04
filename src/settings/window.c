@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 overcatbe */
-/* AIcove's Settings: one window, a tab each for Models, Machines, Pictures, Voice and Search. The pages
+/* AIcove's Settings: one window, a tab each for Models, Machines, Pictures, Voice, Search and Never write. The pages
  * are the ones slynx's settings have for the same things (pages/models.c, pages/aihelp.c), built
  * with the same form (form.c); this file is their host: the tabs, the page, Apply and Revert, a
  * status line, and the few calls a page expects of it (sys_status, sys_form, sys_spawn …).
@@ -13,10 +13,11 @@
 #include <string.h>
 #include <strings.h>
 
-extern const SysPage page_models, page_machines, page_pictures, page_voice, page_search;
+extern const SysPage page_models, page_machines, page_pictures, page_voice, page_search, page_never;
 
-static const SysPage *const TABS[] = { &page_models, &page_machines, &page_pictures, &page_voice, &page_search };
-static const char *const IDS[] = { "models", "machines", "pictures", "voice", "search" };
+static const SysPage *const TABS[] = { &page_models, &page_machines, &page_pictures, &page_voice, &page_search,
+                                       &page_never };
+static const char *const IDS[] = { "models", "machines", "pictures", "voice", "search", "never" };
 #define N_TABS ((int) (sizeof TABS / sizeof TABS[0]))
 
 typedef struct {

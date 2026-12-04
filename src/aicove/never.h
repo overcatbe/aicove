@@ -7,7 +7,7 @@
 
 /* the words blocked for the model that runs (llama-server's id), into a request as logit_bias */
 void never_to(SxJson *req, const char *model);
-/* the window: the list to edit, and which words this model can't block */
-void never_window(const char *model);
+/* the model that runs (for Settings → Never write's note: which words it can't block) */
+void never_model(const char *model);
 
 #endif
