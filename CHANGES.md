@@ -1,5 +1,11 @@
 # What's new
 
+## Next
+
+- **A model gets to finish**: the idle stop (10 minutes by default) counted from Send, so a model
+  that read or thought longer than that was stopped halfway and no answer came. A model with an
+  answer open counts as busy now: reading a long text, thinking or writing.
+
 ## 1.0.1
 
 - **A menu bar** at the top: Personas, Writing, Jobs and Settings, each with its icon, in the
