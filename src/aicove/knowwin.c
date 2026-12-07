@@ -301,7 +301,7 @@ void knowledge_window(SxApp *app, const Persona *p, const char *chooser)
     K.app = app;
     keep(p);
     snprintf(K.chooser, sizeof K.chooser, "%s", chooser);
-    K.win = sx_window_new(app, "", 620, 460, 420, 300, paint, NULL, NULL);
+    K.win = sx_window_new_named(app, "knowledge", "", 620, 460, 420, 300, paint, NULL, NULL);
     if (!K.win)
         return;
     title();

@@ -304,7 +304,7 @@ static void pages_clicked(SxWidget *w, void *d)
     }
     char title[400];
     snprintf(title, sizeof title, _("Story pages: %s"), p->title);
-    M.pw = sx_window_new(M.app, title, 760, 640, 420, 320, p_paint, p_layout, NULL);
+    M.pw = sx_window_new_named(M.app, "memory", title, 760, 640, 420, 320, p_paint, p_layout, NULL);
     M.pw->on_destroy = p_destroyed;
     const char *names[MEM_PAGES];
     for (int i = 0; i < MEM_PAGES; i++)

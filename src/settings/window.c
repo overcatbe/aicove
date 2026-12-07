@@ -243,7 +243,7 @@ void settings_open(const char *id)
     int k = sx_px(app, 1000), ww = DisplayWidth(app->dpy, app->screen) * 60 / 100 * 1000 / k,
         wh = DisplayHeight(app->dpy, app->screen) * 70 / 100 * 1000 / k;
     /* TRANSLATORS: the title of AIcove's settings window */
-    s->win = sx_window_new(app, _("AIcove settings"), ww > 860 ? ww : 860, wh > 560 ? wh : 560, 760, 480, paint, NULL, s);
+    s->win = sx_window_new_named(app, "settings", _("AIcove settings"), ww > 860 ? ww : 860, wh > 560 ? wh : 560, 760, 480, paint, NULL, s);
     static const char *labels[N_TABS];
     for (int i = 0; i < N_TABS; i++)
         labels[i] = _(TABS[i]->name);

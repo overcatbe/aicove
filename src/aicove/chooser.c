@@ -237,7 +237,7 @@ int chooser_main(int argc, char **argv)
     if (!C.app)
         return 1;
     const char *title = C.kind == K_FOLDER ? _("Choose a folder") : C.kind == K_SAVE ? _("Save as") : _("Choose a file");
-    C.win = sx_window_new(C.app, title, 720, 520, 480, 360, paint, NULL, NULL);
+    C.win = sx_window_new_named(C.app, "chooser", title, 720, 520, 480, 360, paint, NULL, NULL);
     C.up = sx_button_new(C.win, _("Up"), SX_BUTTON_NORMAL);
     C.home = sx_button_new(C.win, _("Home"), SX_BUTTON_NORMAL);
     C.path = sx_entry_new(C.win, "", NULL);

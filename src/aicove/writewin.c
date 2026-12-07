@@ -1412,7 +1412,7 @@ static void import_window(void)
         return;
     }
     memset(&I, 0, sizeof I);
-    I.win = sx_window_new(W.app, _("Import"), 980, 720, 600, 400, import_paint, import_layout, NULL);
+    I.win = sx_window_new_named(W.app, "import", _("Import"), 980, 720, 600, 400, import_paint, import_layout, NULL);
     I.win->on_destroy = import_gone;
     I.win->on_key = import_key;
     I.file_btn = sx_button_new(I.win, _("From file…"), SX_BUTTON_NORMAL);
@@ -1654,7 +1654,7 @@ void writing_window(SxApp *app)
     /* as big as slynxsys opens: 70 % of the screen's width, 60 % of its height */
     int k = sx_px(app, 1000), ww = DisplayWidth(app->dpy, app->screen) * 70 / 100 * 1000 / k,
         wh = DisplayHeight(app->dpy, app->screen) * 60 / 100 * 1000 / k;
-    W.win = sx_window_new(app, _("Writing"), ww > 900 ? ww : 900, wh > 520 ? wh : 520, 700, 420, paint, layout, NULL);
+    W.win = sx_window_new_named(app, "writing", _("Writing"), ww > 900 ? ww : 900, wh > 520 ? wh : 520, 700, 420, paint, layout, NULL);
     W.win->on_key = on_key;
     W.win->on_close = closing;
     W.win->on_destroy = destroyed;

@@ -825,7 +825,7 @@ static void open_list(List *l, SxApp *app, int all, const Persona *p, void (*res
     else
         /* TRANSLATORS: the window with one persona's jobs; its name */
         snprintf(title, sizeof title, _("Jobs of %s"), p->name);
-    l->win = sx_window_new(app, title, 1490, 680, 640, 400, paint, layout, l);
+    l->win = sx_window_new_named(app, "jobs", title, 1490, 680, 640, 400, paint, layout, l);
     l->win->on_key = on_key;
     l->win->on_close = on_close;
     l->win->on_destroy = destroyed;

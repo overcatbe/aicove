@@ -2,6 +2,11 @@
 
 ## Next
 
+- **Windows fit the screen and keep their size**: the Jobs window asked for 1490 px at any scale, so
+  on a small screen or a high DPI it came up bigger than the monitor, and back at that size every
+  time. Every window now opens inside the screen's free area (one that doesn't fit at 90 % of it),
+  and Jobs, Settings, Writing, History, Knowledge, Memory, the file chooser and the main window
+  open at the size they had when you closed them (~/.config/aicove/windows).
 - **A model gets to finish**: the idle stop (10 minutes by default) counted from Send, so a model
   that read or thought longer than that was stopped halfway and no answer came. A model with an
   answer open counts as busy now: reading a long text, thinking or writing.

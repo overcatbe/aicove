@@ -978,7 +978,7 @@ void history_window(SxApp *app, const Persona *p, void (*chosen)(const char *id,
     /* TRANSLATORS: the window with a persona's saved chats; its name */
     snprintf(title, sizeof title, _("Chats with %s"), p->name);
     H.list = NULL;
-    H.win = sx_window_new(app, title, 760, 600, 300, 240, paint, layout, NULL);
+    H.win = sx_window_new_named(app, "history", title, 760, 600, 300, 240, paint, layout, NULL);
     H.win->on_key = on_key;
     H.win->on_destroy = destroyed;
     static const char *const NONE[] = { "" };

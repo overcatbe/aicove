@@ -716,6 +716,7 @@ struct SxWindow {
     void (*on_xevent)(SxWindow *w, XEvent *ev, void *data);   /* everything the window doesn't handle */
     int (*on_key)(SxWindow *w, KeySym ks, unsigned state, void *data);   /* first look at a key; 1 = used it */
     void (*on_focus)(SxWindow *w, SxWidget *wd, void *data);          /* the keyboard went to wd */
+    char name[32];                  /* sx_window_new_named: its size is remembered under it; "" none */
 };
 
 /* popups: a dropdown's list takes everything; a menu shares the mouse with its submenus */
@@ -727,6 +728,10 @@ SxWindow *sx_window_new(SxApp *app, const char *title, int width, int height, in
                         SxPaint paint, SxLayout layout, void *data);
 SxWindow *sx_window_new_hidden(SxApp *app, const char *title, int width, int height, int min_w, int min_h,
                                SxPaint paint, SxLayout layout, void *data);   /* not shown yet */
+/* opens at the size it had when it was last closed (~/.config/aicove/windows); every window opens
+ * inside the screen's free area */
+SxWindow *sx_window_new_named(SxApp *app, const char *name, const char *title, int width, int height, int min_w,
+                              int min_h, SxPaint paint, SxLayout layout, void *data);
 SxWindow *sx_popup_new(SxApp *app, int x, int y, int width, int height, SxPaint paint, SxLayout layout,
                        void *data);   /* x, y, sizes in real pixels */
 /* a bubble: no frame like a popup, but it takes neither mouse nor keyboard (a notification) */

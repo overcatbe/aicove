@@ -116,17 +116,171 @@ void sx_title_of(Display *dpy, Window win, char *out, size_t n)
     XFree(tp.value);
 }
 
-static SxWindow *window_new(SxApp *app, const char *title, int width, int height, int min_w, int min_h,
-                            SxPaint paint, SxLayout layout, void *data, int map)
+/* ---- window sizes: every window opens inside the screen's free area (one that doesn't fit at
+ * 90 % of it); a named window (sx_window_new_named) opens at the size it had when it was
+ * closed. Kept in ~/.config/aicove/windows, "name width height" a line, in pixels at scale 1 (so a
+ * new scale keeps them in proportion). Read once, written when a named window or the program's
+ * main window goes: read again first, so two programs (AIcove, its Settings) keep each other's. ---- */
+#define MAX_SIZES 32
+static struct {
+    char name[32];
+    int w, h, changed;
+} SIZES[MAX_SIZES];
+static int N_SIZES, SIZES_READ;
+
+static int sizes_load(const char *path, char (*name)[32], int *w, int *h, int max)
 {
-    SxWindow *w = create(app, 0, 0, sx_px(app, width), sx_px(app, height), 0, paint, layout, data);
+    FILE *f = fopen(path, "r");
+    int n = 0;
+    char line[200];
+    while (f && n < max && fgets(line, sizeof line, f))
+        if (line[0] != '#' && sscanf(line, "%31s %d %d", name[n], &w[n], &h[n]) == 3 && w[n] > 0 && h[n] > 0)
+            n++;
+    if (f)
+        fclose(f);
+    return n;
+}
+
+static int size_find(const char *name)
+{
+    if (!SIZES_READ) {
+        char p[1024], nm[MAX_SIZES][32];
+        int w[MAX_SIZES], h[MAX_SIZES];
+        sx_config_path("slynx/windows", p, sizeof p);
+        N_SIZES = sizes_load(p, nm, w, h, MAX_SIZES);
+        for (int i = 0; i < N_SIZES; i++) {
+            snprintf(SIZES[i].name, sizeof SIZES[i].name, "%s", nm[i]);
+            SIZES[i].w = w[i];
+            SIZES[i].h = h[i];
+            SIZES[i].changed = 0;
+        }
+        SIZES_READ = 1;
+    }
+    for (int i = 0; i < N_SIZES; i++)
+        if (!strcmp(SIZES[i].name, name))
+            return i;
+    return -1;
+}
+
+/* a named window's size now, in pixels at scale 1 */
+static void size_note(SxWindow *w)
+{
+    if (!w->name[0] || w->w <= 0 || w->h <= 0)
+        return;
+    double sc = w->app->scale > 0 ? w->app->scale : 1;
+    int i = size_find(w->name), cw = (int) (w->w / sc + 0.5), ch = (int) (w->h / sc + 0.5);
+    if (i < 0) {
+        if (N_SIZES == MAX_SIZES)
+            return;
+        i = N_SIZES++;
+        snprintf(SIZES[i].name, sizeof SIZES[i].name, "%s", w->name);
+    } else if (SIZES[i].w == cw && SIZES[i].h == ch) {
+        return;
+    }
+    SIZES[i].w = cw;
+    SIZES[i].h = ch;
+    SIZES[i].changed = 1;
+}
+
+static void sizes_save(void)
+{
+    int any = 0;
+    for (int i = 0; i < N_SIZES; i++)
+        any |= SIZES[i].changed;
+    if (!any)
+        return;
+    char p[1024], tmp[1100], nm[MAX_SIZES][32];
+    int w[MAX_SIZES], h[MAX_SIZES];
+    sx_config_path("slynx/windows", p, sizeof p);
+    int n = sizes_load(p, nm, w, h, MAX_SIZES);     /* what another program wrote meanwhile stays */
+    for (int i = 0; i < N_SIZES; i++) {
+        if (!SIZES[i].changed)
+            continue;
+        int at = -1;
+        for (int k = 0; k < n && at < 0; k++)
+            if (!strcmp(nm[k], SIZES[i].name))
+                at = k;
+        if (at < 0 && n < MAX_SIZES)
+            snprintf(nm[at = n++], sizeof nm[0], "%s", SIZES[i].name);
+        if (at >= 0) {
+            w[at] = SIZES[i].w;
+            h[at] = SIZES[i].h;
+        }
+    }
+    sx_mkdirs_for(p, 0755);
+    snprintf(tmp, sizeof tmp, "%s.new", p);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return;
+    fprintf(f, "# window sizes as they were closed: name width height (pixels at scale 1)\n");
+    for (int k = 0; k < n; k++)
+        fprintf(f, "%s %d %d\n", nm[k], w[k], h[k]);
+    if (fclose(f) != 0 || rename(tmp, p) != 0) {
+        unlink(tmp);
+        return;
+    }
+    for (int i = 0; i < N_SIZES; i++)
+        SIZES[i].changed = 0;
+}
+
+/* the screen's free area: the window manager's _NET_WORKAREA (without the panels), else the screen */
+static void work_area(SxApp *app, int *aw, int *ah)
+{
+    *aw = DisplayWidth(app->dpy, app->screen);
+    *ah = DisplayHeight(app->dpy, app->screen);
+    Atom type;
+    int fmt;
+    unsigned long n = 0, after;
+    unsigned char *p = NULL;
+    if (XGetWindowProperty(app->dpy, app->root, XInternAtom(app->dpy, "_NET_WORKAREA", False), 0, 4, False,
+                           XA_CARDINAL, &type, &fmt, &n, &after, &p) == Success && p && fmt == 32 && n >= 4) {
+        long *v = (long *) p;
+        if (v[2] > 0 && v[3] > 0 && v[2] <= *aw && v[3] <= *ah) {
+            *aw = (int) v[2];
+            *ah = (int) v[3];
+        }
+    }
+    if (p)
+        XFree(p);
+}
+
+static SxWindow *window_new(SxApp *app, const char *name, const char *title, int width, int height, int min_w,
+                            int min_h, SxPaint paint, SxLayout layout, void *data, int map)
+{
+    int aw, ah, pw = sx_px(app, width), ph = sx_px(app, height), at = name && *name ? size_find(name) : -1;
+    work_area(app, &aw, &ah);
+    if (at >= 0) {                      /* as it was closed, within the free area */
+        pw = sx_px(app, SIZES[at].w);
+        ph = sx_px(app, SIZES[at].h);
+        if (pw > aw)
+            pw = aw;
+        if (ph > ah)
+            ph = ah;
+    } else {                            /* the program's own size; one that doesn't fit: 90 % of the free area */
+        if (pw > aw)
+            pw = aw * 9 / 10;
+        if (ph > ah)
+            ph = ah * 9 / 10;
+    }
+    int mw = sx_px(app, min_w), mh = sx_px(app, min_h);
+    if (mw > aw)
+        mw = aw;
+    if (mh > ah)
+        mh = ah;
+    if (pw < mw)
+        pw = mw;
+    if (ph < mh)
+        ph = mh;
+    SxWindow *w = create(app, 0, 0, pw, ph, 0, paint, layout, data);
     if (!w)
         return NULL;
+    if (name && *name)
+        snprintf(w->name, sizeof w->name, "%s", name);
     sx_set_title(app, w->win, title);
     XSizeHints *hints = XAllocSizeHints();        /* the smallest size the window manager may give us */
     hints->flags = PMinSize;
-    hints->min_width = sx_px(app, min_w);
-    hints->min_height = sx_px(app, min_h);
+    hints->min_width = mw;
+    hints->min_height = mh;
     XSetWMNormalHints(app->dpy, w->win, hints);
     XFree(hints);
     XSetWMProtocols(app->dpy, w->win, &app->wm_delete, 1);
@@ -160,7 +314,14 @@ void sx_window_present(SxWindow *w)
 SxWindow *sx_window_new(SxApp *app, const char *title, int width, int height, int min_w, int min_h,
                         SxPaint paint, SxLayout layout, void *data)
 {
-    return window_new(app, title, width, height, min_w, min_h, paint, layout, data, 1);
+    return window_new(app, NULL, title, width, height, min_w, min_h, paint, layout, data, 1);
+}
+
+/* the same, and it opens at the size it had when it was last closed ("jobs", "settings" …) */
+SxWindow *sx_window_new_named(SxApp *app, const char *name, const char *title, int width, int height, int min_w,
+                              int min_h, SxPaint paint, SxLayout layout, void *data)
+{
+    return window_new(app, name, title, width, height, min_w, min_h, paint, layout, data, 1);
 }
 
 /* the same, not shown yet: for a window that must say what it is (a dock) before the window manager
@@ -168,7 +329,7 @@ SxWindow *sx_window_new(SxApp *app, const char *title, int width, int height, in
 SxWindow *sx_window_new_hidden(SxApp *app, const char *title, int width, int height, int min_w, int min_h,
                                SxPaint paint, SxLayout layout, void *data)
 {
-    return window_new(app, title, width, height, min_w, min_h, paint, layout, data, 0);
+    return window_new(app, NULL, title, width, height, min_w, min_h, paint, layout, data, 0);
 }
 
 SxWindow *sx_popup_new(SxApp *app, int x, int y, int width, int height, SxPaint paint, SxLayout layout,
@@ -218,6 +379,11 @@ void sx_window_main(SxWindow *w)
 void sx_window_destroy(SxWindow *w)
 {
     SxApp *app = w->app;
+    if (w->name[0] || w == app->main_win) {     /* the sizes as they are: the program may end now */
+        for (int i = 0; i < app->n_windows; i++)
+            size_note(app->windows[i]);
+        sizes_save();
+    }
     if (w == app->main_win) {
         app->main_win = NULL;
         app->quit = 1;                  /* nothing of ours runs after this: no timer, no watch */
@@ -480,6 +646,7 @@ void sx_window_event(SxWindow *w, XEvent *ev)
         if (ev->xconfigure.width != w->w || ev->xconfigure.height != w->h) {
             w->w = ev->xconfigure.width;
             w->h = ev->xconfigure.height;
+            size_note(w);                   /* remembered in memory; written when it closes */
             sx_window_relayout(w);
         }
         break;
