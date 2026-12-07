@@ -1,6 +1,6 @@
 # What's new
 
-## Next
+## 1.4
 
 - **Windows fit the screen and keep their size**: the Jobs window asked for 1490 px at any scale, so
   on a small screen or a high DPI it came up bigger than the monitor, and back at that size every

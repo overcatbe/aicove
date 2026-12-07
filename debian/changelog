@@ -1,3 +1,11 @@
+aicove (1.4) unstable; urgency=medium
+
+  * Windows fit the screen and open at the size they had when closed.
+  * A model with an answer open counts as busy: the idle stop no longer
+    stops it halfway through a long answer.
+
+ -- overcatbe <1771834+overcatbe@users.noreply.github.com>  Mon, 07 Dec 2026 16:10:00 +0200
+
 aicove (1.0.1) unstable; urgency=medium
 
   * A menu bar at the top: Personas, Writing, Jobs, Settings, each with its
