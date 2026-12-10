@@ -9,6 +9,10 @@
 #define LC_TRIGGER 0.70
 #define LC_KEEP 0.30
 #define LC_WORDS 700
+/* One answer's tools (machines, files, the web …) fill the context too: past LC_TRIGGER their older
+ * rounds are summed up the same way and it goes on; past LC_LAST with nothing left to sum up, it
+ * answers with what it has (one more round, without tools). No fixed number of rounds. */
+#define LC_LAST 0.90
 
 extern const char LC_HEADER[];      /* goes before the summary, after the system prompt */
 
@@ -31,6 +35,19 @@ void lc_keep_up(SxApp *app, SxWidget *chat, const char *fixed, int now,
                 void (*say)(const char *text, void *data),
                 void (*done)(int changed, const char *error, void *data), void *data);
 int lc_busy(void);
-void lc_cancel(void);               /* ends it: done(0, "stopped") */
+void lc_cancel(void);               /* ends it: done(0, "stopped"); and an lc_sum_up */
+
+/* ---- one answer's tool rounds ---- */
+/* the tokens text takes, and the model's context: done(tokens, n_ctx), (-1, 0) can't be asked */
+void lc_count(SxApp *app, const char *text, void (*done)(int tokens, int n_ctx, void *data), void *data);
+int lc_count_now(const char *text, int *n_ctx);     /* the same, waiting (jobs); -1 can't */
+/* the tool messages msgs[from … to) (an assistant's calls, the tools' answers) as the lines a
+ * summary is made from (malloc'd) */
+char *lc_tools_transcript(const SxJson *msgs, int from, int to);
+/* so_far ("" none) and that transcript summed up with the chat's own instructions, in pieces the
+ * model can take: done(summary malloc'd, NULL) or done(NULL, why); Stop: lc_cancel */
+void lc_sum_up(SxApp *app, const char *so_far, const char *transcript, int n_ctx,
+               void (*done)(char *summary, const char *why, void *data), void *data);
+char *lc_sum_up_now(const char *so_far, const char *transcript, int n_ctx, char *why, size_t wn);
 
 #endif

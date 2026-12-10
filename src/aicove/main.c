@@ -127,6 +127,8 @@ static struct {
     SxJson *extra;                  /* this answer's tool messages (sent after the chat), NULL none */
     SxJson *queue;                  /* the calls still to do */
     int qi, rounds, tooling, cancel;
+    char *tool_sum;                 /* this answer's older tool rounds, summed up (NULL none) */
+    int no_tools;                   /* the context is nearly full: it answers without more tools */
     int painting;                   /* pictures being made (the ring goes purple) */
     int call_paints;                /* the tool call running now is a picture */
 } A;
@@ -1222,7 +1224,7 @@ static void on_done(const char *error, void *data)
     (void) data;
     A.stream = NULL;
     A.thinking = 0;
-    if (!error && A.calls && A.rounds < 6 && !A.cancel) {     /* it asked for tools: they first */
+    if (!error && A.calls && !A.no_tools && !A.cancel) {     /* it asked for tools: they first */
         tool_round();
         return;
     }
@@ -1239,7 +1241,9 @@ static void end_answer(const char *error)
     A.extra = NULL;
     sx_json_free(A.queue);
     A.queue = NULL;
-    A.rounds = A.tooling = A.cancel = 0;
+    A.rounds = A.tooling = A.cancel = A.no_tools = 0;
+    free(A.tool_sum);
+    A.tool_sum = NULL;
     int empty = A.answer < chat_count(chat) && !*chat_text(chat, A.answer);
     if (empty && *chat_think(chat, A.answer)) {    /* only thinking came: it stays, answer again under it */
         if (!error)
@@ -1573,6 +1577,7 @@ static void picture_icon(SxWidget *w, const char *picture, void *data)
 /* ---- tools during an answer ---- */
 static char *request_for(int who);
 static void next_call(void);
+static void fit_then_send(void);
 static void on_stats(int tokens, double per_second, int used, void *data);
 
 static void tool_done(char *result, const char *note, const char *picture, void *data)
@@ -1711,6 +1716,14 @@ static void next_call(void)
     }
     sx_json_free(A.queue);
     A.queue = NULL;
+    fit_then_send();
+}
+
+/* ---- one answer's tools in the context: no fixed number of rounds. Past LC_TRIGGER the older
+ * rounds are summed up (longchat's way, the newest round stays word for word); past LC_LAST with
+ * nothing left to sum up, it answers with what it has (a round without tools) ---- */
+static void send_now(void)
+{
     A.tooling = 0;
     char *req = request_for(A.stream_of);
     static const StreamCalls calls = { on_piece, on_thinking, on_done, on_stats, on_tool_calls, NULL };
@@ -1721,6 +1734,100 @@ static void next_call(void)
         return;
     }
     show_model();
+}
+
+/* where the newest round starts in A.extra (its assistant message), 0 when there's only one */
+static int newest_round(void)
+{
+    int at = 0;
+    for (int i = 0; A.extra && i < (int) sx_json_len(A.extra); i++)
+        if (sx_json_get(sx_json_at(A.extra, (size_t) i), "tool_calls"))
+            at = i;
+    return at;
+}
+
+static int FIT_USED, FIT_CTX;       /* the last count: tokens, the context */
+
+static void too_full(void)          /* nothing (more) to sum up and nearly full: one round without tools */
+{
+    char note[200];
+    A.no_tools = 1;
+    snprintf(note, sizeof note, _("Context %d%% full: it answers with what it has"), FIT_USED * 100 / FIT_CTX);
+    chat_add(A.chats[A.stream_of], CHAT_INFO, note);
+    tell("%s", note);
+    send_now();
+}
+
+static void summed_up(char *summary, const char *why, void *data)
+{
+    (void) data;
+    if (A.cancel) {
+        free(summary);
+        end_answer(NULL);
+        return;
+    }
+    if (!summary) {                 /* couldn't: as it is, or without tools when nearly full */
+        tell(_("Couldn't sum up the tools: %s"), why ? why : "");
+        if (FIT_USED > LC_LAST * FIT_CTX)
+            too_full();
+        else
+            send_now();
+        return;
+    }
+    free(A.tool_sum);
+    A.tool_sum = summary;
+    int from = newest_round();      /* the older rounds out (whole: calls with their answers) */
+    SxJson *kept = sx_json_new_array();
+    for (int i = from; i < (int) sx_json_len(A.extra); i++) {
+        char *t = sx_json_write(sx_json_at(A.extra, (size_t) i), 0);
+        sx_json_push(kept, t ? sx_json_parse(t, (size_t) -1, NULL) : sx_json_new_object());
+        free(t);
+    }
+    sx_json_free(A.extra);
+    A.extra = kept;
+    char note[200];
+    snprintf(note, sizeof note, _("Tools so far summed up (%d%% full)"), FIT_USED * 100 / FIT_CTX);
+    chat_add(A.chats[A.stream_of], CHAT_INFO, note);
+    tell("%s", note);
+    fit_then_send();                /* counted again: still too full, then without tools */
+}
+
+static void fitted(int tokens, int n_ctx, void *data)
+{
+    (void) data;
+    if (A.cancel) {
+        end_answer(NULL);
+        return;
+    }
+    if (tokens < 0 || n_ctx <= 0 || tokens <= LC_TRIGGER * n_ctx) {     /* fits (or can't be counted: as before) */
+        send_now();
+        return;
+    }
+    FIT_USED = tokens, FIT_CTX = n_ctx;
+    int from = newest_round();
+    if (from > 0) {
+        char *transcript = lc_tools_transcript(A.extra, 0, from);
+        tell("%s", _("Summing up the tools so far …"));
+        lc_sum_up(A.app, A.tool_sum ? A.tool_sum : "", transcript ? transcript : "", n_ctx, summed_up, NULL);
+        free(transcript);
+        return;
+    }
+    if (tokens > LC_LAST * n_ctx)
+        too_full();
+    else
+        send_now();
+}
+
+/* the request as it would go now, counted against the context first */
+static void fit_then_send(void)
+{
+    char *req = request_for(A.stream_of);
+    if (!req) {
+        end_answer(_("No model answers."));
+        return;
+    }
+    lc_count(A.app, req, fitted, NULL);
+    free(req);
 }
 
 static void tool_round(void)
@@ -2068,6 +2175,13 @@ static char *request_for(int who)
             sx_trim(system);
         }
     }
+    if (A.tool_sum && who == A.stream_of && system) {     /* this answer's older tools, summed up: after it */
+        char *more = NULL;
+        if (asprintf(&more, "%s\n\n%s%s%s", system, covered ? "" : LC_HEADER, covered ? "" : "\n", A.tool_sum) >= 0) {
+            free(system);
+            system = more;
+        }
+    }
     if (system && *system) {
         SxJson *m = sx_json_new_object();
         sx_json_set(m, "role", sx_json_new_string("system"));
@@ -2101,7 +2215,7 @@ static char *request_for(int who)
         }
     sx_json_set(req, "messages", msgs);
     sx_json_set(req, "stream", sx_json_new_bool(1));
-    SxJson *defs = tools_for(who);
+    SxJson *defs = A.no_tools && who == A.stream_of ? NULL : tools_for(who);
     if (defs)
         sx_json_set(req, "tools", defs);
     persona_settings_to(p, A.running, req);
@@ -2351,6 +2465,7 @@ static void send_message(void)
     if (A.tooling) {                /* a tool runs: the answer ends when it's back */
         A.cancel = 1;
         machines_stop();            /* a command on a machine: ended now */
+        lc_cancel();                /* and the tools being summed up */
         tell("%s", _("Stopping …"));
         return;
     }
@@ -2792,6 +2907,7 @@ static void stopall_clicked(SxWidget *w, void *d)
     if (A.tooling) {
         A.cancel = 1;
         machines_stop();
+        lc_cancel();
     }
     A.start_next = -1;
     A.starting = -1;
@@ -3341,6 +3457,7 @@ static int on_key(SxWindow *w, KeySym ks, unsigned state, void *d)
     if (ks == XK_Escape && A.tooling) {
         A.cancel = 1;
         machines_stop();
+        lc_cancel();
         return 1;
     }
     if (ks == XK_Escape && A.bar && A.np && A.chosen) {

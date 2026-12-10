@@ -26,6 +26,7 @@
 #include "knowledge.h"
 #include "files.h"
 #include "machines.h"
+#include "longchat.h"
 #include "history.h"
 #include "stream.h"
 #include "never.h"
@@ -571,6 +572,81 @@ static void used_now(void)
 }
 
 /* the model that answers (its id into out), 0 none */
+/* obj without key (a copy): the JSON has no way to take one out */
+static SxJson *without_key(const SxJson *obj, const char *key)
+{
+    SxJson *o = sx_json_new_object();
+    for (size_t i = 0; i < sx_json_len(obj); i++) {
+        const char *k = sx_json_key_at(obj, i);
+        if (!k || !strcmp(k, key))
+            continue;
+        char *t = sx_json_write(sx_json_at(obj, i), 0);
+        sx_json_set(o, k, t ? sx_json_parse(t, (size_t) -1, NULL) : sx_json_new_null());
+        free(t);
+    }
+    return o;
+}
+
+/* A job's tools in the context, as the chat's (main.c fit_then_send), waiting: past LC_TRIGGER its
+ * older tool rounds are summed up (the newest stays word for word) and the summary goes after the
+ * prompt under LC_HEADER; past LC_LAST with nothing left to sum up, no more tools (it answers). */
+static void job_fit(SxJson **req, SxJson **msgs, char **tool_sum, int *no_tools, const char *system)
+{
+    for (int pass = 0; pass < 2 && !*no_tools; pass++) {
+        char *mt = sx_json_write(*msgs, 0);
+        sx_json_set(*req, "messages", mt ? sx_json_parse(mt, (size_t) -1, NULL) : sx_json_new_array());
+        free(mt);
+        char *all = sx_json_write(*req, 0);
+        int n_ctx = 0, used = all ? lc_count_now(all, &n_ctx) : -1;
+        free(all);
+        if (used < 0 || n_ctx <= 0 || used <= LC_TRIGGER * n_ctx)
+            return;
+        int first = -1, newest = -1;
+        for (int i = 0; i < (int) sx_json_len(*msgs); i++)
+            if (sx_json_get(sx_json_at(*msgs, (size_t) i), "tool_calls")) {
+                if (first < 0)
+                    first = i;
+                newest = i;
+            }
+        if (pass == 0 && first >= 0 && newest > first) {
+            char why[400], *tr = lc_tools_transcript(*msgs, first, newest);
+            char *sum = tr ? lc_sum_up_now(*tool_sum ? *tool_sum : "", tr, n_ctx, why, sizeof why) : NULL;
+            free(tr);
+            if (sum) {
+                free(*tool_sum);
+                *tool_sum = sum;
+                SxJson *now = sx_json_new_array(), *sm = sx_json_new_object();
+                char *text = NULL;
+                if (asprintf(&text, "%s%s%s\n%s", system && *system ? system : "", system && *system ? "\n\n" : "",
+                             LC_HEADER, sum) < 0)
+                    text = NULL;
+                sx_json_set(sm, "role", sx_json_new_string("system"));
+                sx_json_set(sm, "content", sx_json_new_string(text ? text : sum));
+                free(text);
+                sx_json_push(now, sm);
+                for (int i = 0; i < (int) sx_json_len(*msgs); i++) {
+                    const SxJson *one = sx_json_at(*msgs, (size_t) i);
+                    if ((i >= first && i < newest) || !strcmp(sx_json_str_or(sx_json_get(one, "role"), ""), "system"))
+                        continue;   /* the summed-up rounds, and the old system message (in sm now) */
+                    char *t = sx_json_write(one, 0);
+                    sx_json_push(now, t ? sx_json_parse(t, (size_t) -1, NULL) : sx_json_new_object());
+                    free(t);
+                }
+                sx_json_free(*msgs);
+                *msgs = now;
+                continue;           /* counted again */
+            }
+        }
+        if (used > LC_LAST * n_ctx) {
+            SxJson *r = without_key(*req, "tools");
+            sx_json_free(*req);
+            *req = r;
+            *no_tools = 1;
+        }
+        return;
+    }
+}
+
 static int answering(char *out, size_t n)
 {
     Buf b = { 0 };
@@ -696,7 +772,8 @@ int job_run(const char *persona_id, const char *job_id)
             sx_json_set(m, "content", sx_json_new_string(system));
             sx_json_push(msgs, m);
         }
-        free(system);
+        char *tool_sum = NULL;      /* its older tool rounds summed up (job_fit) */
+        int no_tools = 0;
         SxJson *m = sx_json_new_object();
         sx_json_set(m, "role", sx_json_new_string("user"));
         sx_json_set(m, "content", sx_json_new_string(j.task));
@@ -740,7 +817,7 @@ int job_run(const char *persona_id, const char *job_id)
             sx_json_set(req, "tools", defs);
         persona_settings_to(&p, running, req);
         never_to(req, running);
-        for (int round = 0; round < 7 && !answer && !*err; round++) {
+        while (!answer && !*err) {        /* no fixed number of rounds: the context ends it (job_fit) */
             char *mt = sx_json_write(msgs, 0);     /* the messages so far (with the tools' answers) */
             sx_json_set(req, "messages", mt ? sx_json_parse(mt, (size_t) -1, NULL) : sx_json_new_array());
             free(mt);
@@ -756,7 +833,7 @@ int job_run(const char *persona_id, const char *job_id)
             const char *text = sx_json_str(sx_json_get(msg, "content"));
             const char *e = sx_json_str(sx_json_get(sx_json_get(res, "error"), "message"));
             SxJson *calls = sx_json_get(msg, "tool_calls");
-            if (calls && sx_json_len(calls) && round < 6) {     /* tools first, then it goes on */
+            if (calls && sx_json_len(calls) && !no_tools) {     /* tools first, then it goes on */
                 SxJson *a_ = sx_json_new_object();
                 sx_json_set(a_, "role", sx_json_new_string("assistant"));
                 sx_json_set(a_, "content", sx_json_new_string(text ? text : ""));
@@ -797,6 +874,8 @@ int job_run(const char *persona_id, const char *job_id)
                 /* a helper (pictures) put the model away (one GPU): back before it goes on */
                 if (!answering(running, sizeof running))
                     start_model(&p, j.model, running, sizeof running, err, sizeof err);
+                if (!*err)
+                    job_fit(&req, &msgs, &tool_sum, &no_tools, system);
             } else if (text && *text) {
                 answer = strdup(text);
             } else {
@@ -807,6 +886,8 @@ int job_run(const char *persona_id, const char *job_id)
         }
         sx_json_free(req);
         sx_json_free(msgs);
+        free(tool_sum);
+        free(system);
         used_now();
     }
     j.last_run = time(NULL);

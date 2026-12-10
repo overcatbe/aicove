@@ -365,11 +365,14 @@ static void keep_end(Keep *k, int changed, const char *why)
     free(k);
 }
 
+static int sum_cancel(void);       /* an lc_sum_up running: marked stopped; 0 none */
+
 void lc_cancel(void)
 {
-    if (!KEEP)
+    if (KEEP)
+        KEEP->cancelled = 1;
+    else if (!sum_cancel())
         return;
-    KEEP->cancelled = 1;
     if (ASKING > 0)
         kill(-ASKING, SIGTERM);
 }
@@ -425,19 +428,20 @@ static void summarised(SxJson *j, const char *why, void *data)
     keep_end(k, 1, NULL);
 }
 
-static void summarise_piece(Keep *k)
+/* the request that sums up one piece: the instructions, the summary so far and the next part
+ * (retry: room to think and answer); NULL out of memory */
+static SxJson *summary_request(const char *so_far, const char *piece, int retry)
 {
     char *prompt = NULL, *instr = NULL;
     if (asprintf(&prompt, "Summary so far:\n%s\n\nNext part of the conversation:\n%s\n\nWrite the updated summary now.",
-                 k->text && *k->text ? k->text : "(nothing yet)", k->pieces[k->pi]) < 0)
+                 so_far && *so_far ? so_far : "(nothing yet)", piece) < 0)
         prompt = NULL;
     if (asprintf(&instr, INSTRUCTIONS, LC_WORDS) < 0)
         instr = NULL;
     if (!prompt || !instr) {
         free(prompt);
         free(instr);
-        keep_end(k, 0, "out of memory");
-        return;
+        return NULL;
     }
     SxJson *req = sx_json_new_object(), *msgs = sx_json_new_array(), *m;
     m = sx_json_new_object();
@@ -452,12 +456,22 @@ static void summarise_piece(Keep *k)
     free(instr);
     sx_json_set(req, "messages", msgs);
     sx_json_set(req, "temperature", sx_json_new_double(0.3));
-    sx_json_set(req, "max_tokens", sx_json_new_int(k->retry ? LC_WORDS * 2 + 4000 : LC_WORDS * 2));
+    sx_json_set(req, "max_tokens", sx_json_new_int(retry ? LC_WORDS * 2 + 4000 : LC_WORDS * 2));
     sx_json_set(req, "stream", sx_json_new_bool(0));
     /* Thinking models would otherwise spend the whole answer on thinking. */
     SxJson *kw = sx_json_new_object();
     sx_json_set(kw, "enable_thinking", sx_json_new_bool(0));
     sx_json_set(req, "chat_template_kwargs", kw);
+    return req;
+}
+
+static void summarise_piece(Keep *k)
+{
+    SxJson *req = summary_request(k->text, k->pieces[k->pi], k->retry);
+    if (!req) {
+        keep_end(k, 0, "out of memory");
+        return;
+    }
     ask(k->app, "/v1/chat/completions", req, 900, summarised, k);
 }
 
@@ -624,4 +638,306 @@ void lc_keep_up(SxApp *app, SxWidget *chat, const char *fixed, int now,
         return;
     }
     ask(app, "/props", NULL, 20, keep_props, k);
+}
+
+/* ---- one answer's tool rounds: counted, and their older part summed up ---- */
+typedef struct {
+    SxApp *app;
+    void (*done)(int tokens, int n_ctx, void *data);
+    void *data;
+    char *text;
+    int n_ctx;
+} Count;
+
+static void counted(SxJson *j, const char *why, void *data)
+{
+    (void) why;
+    Count *c = data;
+    if (j)
+        c->done(tokens_of(j), c->n_ctx, c->data);
+    else
+        c->done(-1, 0, c->data);
+    free(c->text);
+    free(c);
+}
+
+static void count_props(SxJson *j, const char *why, void *data)
+{
+    (void) why;
+    Count *c = data;
+    c->n_ctx = n_ctx_of(j);
+    if (!j || !c->n_ctx) {
+        c->done(-1, 0, c->data);
+        free(c->text);
+        free(c);
+        return;
+    }
+    count(c->app, c->text, counted, c);
+}
+
+void lc_count(SxApp *app, const char *text, void (*done)(int tokens, int n_ctx, void *data), void *data)
+{
+    Count *c = calloc(1, sizeof *c);
+    if (!c || !(c->text = strdup(text ? text : ""))) {
+        free(c);
+        done(-1, 0, data);
+        return;
+    }
+    c->app = app, c->done = done, c->data = data;
+    ask(app, "/props", NULL, 20, count_props, c);
+}
+
+/* the same as ask(), waiting; NULL and why */
+static SxJson *ask_now(const char *path, SxJson *body, int seconds, char *why, size_t wn)
+{
+    char *raw = body ? sx_json_write(body, 0) : NULL, *text = raw ? ai_request(raw) : NULL, *out = NULL;
+    free(raw);
+    sx_json_free(body);
+    if (body && !text) {
+        snprintf(why, wn, "out of memory");
+        return NULL;
+    }
+    char secs[16];
+    snprintf(secs, sizeof secs, "%d", seconds);
+    char *post[] = { "curl", "-s", "--max-time", secs, "-H", "Content-Type: application/json",
+                     "--data-binary", "@-", (char *) ai_url(path), NULL };
+    char *get[] = { "curl", "-s", "--max-time", secs, (char *) ai_url(path), NULL };
+    int code = sx_run(text ? post : get, text, NULL, SX_RUN_QUIET, &out);
+    free(text);
+    SxJson *j = code == 0 && out ? sx_json_parse(out, (size_t) -1, NULL) : NULL;
+    sx_run_free(out);
+    const char *err = sx_json_str(sx_json_get(sx_json_get(j, "error"), "message"));
+    if (code != 0 || !j || err) {
+        if (err)
+            snprintf(why, wn, "llama-server: %.300s", err);
+        else
+            snprintf(why, wn, code == 7 ? "No model runs." : "llama-server: curl %d", code);
+        sx_json_free(j);
+        return NULL;
+    }
+    return j;
+}
+
+int lc_count_now(const char *text, int *n_ctx)
+{
+    char why[400];
+    *n_ctx = 0;
+    SxJson *p = ask_now("/props", NULL, 20, why, sizeof why);
+    *n_ctx = n_ctx_of(p);
+    sx_json_free(p);
+    if (!*n_ctx)
+        return -1;
+    SxJson *b = sx_json_new_object();
+    sx_json_set(b, "content", sx_json_new_string(text ? text : ""));
+    SxJson *t = ask_now("/tokenize", b, 60, why, sizeof why);
+    int n = t ? tokens_of(t) : -1;
+    sx_json_free(t);
+    return n;
+}
+
+/* text added to the end of *s (malloc'd, grown) */
+static void add_text(char **s, size_t *len, size_t *cap, const char *t)
+{
+    size_t tl = strlen(t);
+    if (!*s || *len + tl + 1 > *cap) {
+        size_t nc = *cap ? *cap : 256;
+        while (*len + tl + 1 > nc)
+            nc *= 2;
+        char *more = realloc(*s, nc);
+        if (!more)
+            return;
+        *s = more, *cap = nc;
+        if (!*len)
+            **s = 0;
+    }
+    memcpy(*s + *len, t, tl + 1);
+    *len += tl;
+}
+
+char *lc_tools_transcript(const SxJson *msgs, int from, int to)
+{
+    char *s = NULL;
+    size_t len = 0, cap = 0;
+    add_text(&s, &len, &cap, "");
+    for (int i = from; i < to && i < (int) sx_json_len(msgs); i++) {
+        const SxJson *m = sx_json_at(msgs, (size_t) i);
+        const char *role = sx_json_str_or(sx_json_get(m, "role"), "");
+        const char *content = sx_json_str_or(sx_json_get(m, "content"), "");
+        if (len)
+            add_text(&s, &len, &cap, "\n\n");
+        add_text(&s, &len, &cap, strcmp(role, "tool") ? "assistant: " : "tool: ");
+        add_text(&s, &len, &cap, content);
+        const SxJson *calls = strcmp(role, "tool") ? sx_json_get(m, "tool_calls") : NULL;
+        for (size_t c = 0; c < sx_json_len(calls); c++) {
+            const SxJson *fn = sx_json_get(sx_json_at(calls, c), "function");
+            add_text(&s, &len, &cap, *content || c ? " (asks for " : "(asks for ");
+            add_text(&s, &len, &cap, sx_json_str_or(sx_json_get(fn, "name"), "?"));
+            add_text(&s, &len, &cap, " ");
+            add_text(&s, &len, &cap, sx_json_str_or(sx_json_get(fn, "arguments"), "{}"));
+            add_text(&s, &len, &cap, ")");
+        }
+    }
+    return s;
+}
+
+/* transcript in pieces the model can take in one go (half its context; ~3 characters a token,
+ * on the safe side), at line ends where it can; how many */
+static int pieces_of(const char *transcript, int n_ctx, char ***out)
+{
+    size_t piece_chars = (size_t) (0.5 * n_ctx * 3), len = strlen(transcript);
+    if (piece_chars < 2000)
+        piece_chars = 2000;
+    int n = 0, cap = (int) (len / piece_chars) + 2;
+    char **p = calloc((size_t) cap, sizeof *p);
+    if (!p)
+        return 0;
+    const char *at = transcript;
+    while (*at && n < cap) {
+        size_t left = strlen(at), take = left;
+        if (left > piece_chars) {
+            take = piece_chars;
+            const char *nl = at + take;
+            while (nl > at + piece_chars / 2 && *nl != '\n')
+                nl--;
+            if (*nl == '\n')
+                take = (size_t) (nl - at);
+        }
+        p[n++] = cut_at(at, take);
+        at += strlen(p[n - 1]);
+        while (*at == '\n')
+            at++;
+    }
+    *out = p;
+    return n;
+}
+
+typedef struct {
+    SxApp *app;
+    void (*done)(char *summary, const char *why, void *data);
+    void *data;
+    char *text, **pieces;
+    int npieces, pi, retry, cancelled;
+} Sum;
+
+static Sum *SUM;                    /* the one running (Stop: lc_cancel) */
+
+static int sum_cancel(void)
+{
+    if (!SUM)
+        return 0;
+    SUM->cancelled = 1;
+    return 1;
+}
+
+static void sum_end(Sum *u, const char *why)
+{
+    SUM = NULL;
+    char *text = why || u->cancelled ? NULL : u->text;
+    if (u->cancelled)
+        why = "stopped";
+    if (!text)
+        free(u->text);
+    u->done(text, why, u->data);
+    for (int i = 0; i < u->npieces; i++)
+        free(u->pieces[i]);
+    free(u->pieces);
+    free(u);
+}
+
+static void sum_piece(Sum *u);
+
+static void sum_answered(SxJson *j, const char *why, void *data)
+{
+    Sum *u = data;
+    if (u->cancelled || !j) {
+        sum_end(u, why ? why : "stopped");
+        return;
+    }
+    char *text = without_thinking(sx_json_str(sx_json_get(sx_json_get(sx_json_at(sx_json_get(j, "choices"), 0),
+                                                                      "message"), "content")));
+    if (!text || !*text) {
+        free(text);
+        if (!u->retry) {
+            u->retry = 1;
+            sum_piece(u);
+            return;
+        }
+        sum_end(u, "the model returned no summary");
+        return;
+    }
+    free(u->text);
+    u->text = text;
+    u->retry = 0;
+    if (++u->pi < u->npieces)
+        sum_piece(u);
+    else
+        sum_end(u, NULL);
+}
+
+static void sum_piece(Sum *u)
+{
+    SxJson *req = summary_request(u->text, u->pieces[u->pi], u->retry);
+    if (!req) {
+        sum_end(u, "out of memory");
+        return;
+    }
+    ask(u->app, "/v1/chat/completions", req, 900, sum_answered, u);
+}
+
+void lc_sum_up(SxApp *app, const char *so_far, const char *transcript, int n_ctx,
+               void (*done)(char *summary, const char *why, void *data), void *data)
+{
+    Sum *u = calloc(1, sizeof *u);
+    if (!u || SUM || KEEP || !(u->text = strdup(so_far ? so_far : ""))) {
+        free(u);
+        done(NULL, "busy", data);
+        return;
+    }
+    u->app = app, u->done = done, u->data = data;
+    u->npieces = pieces_of(transcript ? transcript : "", n_ctx, &u->pieces);
+    if (!u->npieces) {
+        free(u->text);
+        free(u);
+        done(NULL, "nothing to sum up", data);
+        return;
+    }
+    SUM = u;
+    sum_piece(u);
+}
+
+char *lc_sum_up_now(const char *so_far, const char *transcript, int n_ctx, char *why, size_t wn)
+{
+    char **pieces, *text = strdup(so_far ? so_far : "");
+    int n = pieces_of(transcript ? transcript : "", n_ctx, &pieces);
+    *why = 0;
+    for (int i = 0; i < n && text && !*why; i++) {
+        char *got = NULL;
+        for (int retry = 0; retry < 2 && !got && !*why; retry++) {
+            SxJson *j = ask_now("/v1/chat/completions", summary_request(text, pieces[i], retry), 900, why, wn);
+            got = without_thinking(sx_json_str(sx_json_get(sx_json_get(sx_json_at(sx_json_get(j, "choices"), 0),
+                                                                       "message"), "content")));
+            sx_json_free(j);
+            if (got && !*got) {
+                free(got);
+                got = NULL;
+            }
+        }
+        if (!got && !*why)
+            snprintf(why, wn, "the model returned no summary");
+        if (got) {
+            free(text);
+            text = got;
+        }
+    }
+    for (int i = 0; i < n; i++)
+        free(pieces[i]);
+    if (n)
+        free(pieces);
+    if (!n && !*why)
+        snprintf(why, wn, "nothing to sum up");
+    if (*why) {
+        free(text);
+        return NULL;
+    }
+    return text;
 }
