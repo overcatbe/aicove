@@ -27,6 +27,12 @@ slynx.
 >
 > **New in it:**
 >
+> - **1.41**: **fully on par with the Python version again.** Stop all is back; the chat's model and
+>   the picture server take turns on one and the same machine (the one that needs the graphics
+>   card stops the other and starts it again afterwards); and AIcove **listens**: hold the
+>   microphone beside Send and talk instead of typing ([Setting up Listen](#setting-up-listen)).
+>   Also new: personas can look at your machines (commands only if you allow them, each after your
+>   yes), no limit on tool rounds, and Scotty, a new starter persona
 > - **1.4**: windows fit the screen and open at the size you left them; a model is no longer
 >   stopped halfway through a long answer
 > - **1.0.1**: a menu bar at the top (Personas, Writing, Jobs, Settings), the persona's buttons with
@@ -101,6 +107,10 @@ complicated software platform.
   pictures, voice. Long chats are summarised; a persona keeps facts between chats (only the
   ones you accept) and can have knowledge: files of this machine it works from (Add… in its
   knowledge window).
+- **Machines**: a persona may look at this computer and the machines in your `~/.ssh/config`
+  (persona window → Machines): system, packages, ports, programs, files and logs. Keys, passwords
+  and VPN files are never read. It only looks, unless you allow commands; then each one shows you
+  the exact command and waits for your yes. Root never: it gives you the command.
 - **Personas**: a name, a face, a prompt, the models it likes, its own settings. It starts with
   three: **Buddy**, a friendly assistant who doesn't make things up, **Balthazar the
   Unsupervised**, an ancient, grumpy and savage wizard, and **Scotty**, a Scottish chief engineer
@@ -132,12 +142,12 @@ system:
 
 | System | File | Install (as root) |
 |---|---|---|
-| Slackware (-current) | `aicove-1.4-x86_64-1_SBo.txz` | `installpkg aicove-1.4-x86_64-1_SBo.txz` |
-| Debian 13, Ubuntu and the like | `aicove_1.4_amd64.deb` | `apt install ./aicove_1.4_amd64.deb` |
-| Arch, Manjaro | `aicove-1.4-1-x86_64.pkg.tar.zst` | `pacman -U aicove-1.4-1-x86_64.pkg.tar.zst` |
+| Slackware (-current) | `aicove-1.41-x86_64-1_SBo.txz` | `installpkg aicove-1.41-x86_64-1_SBo.txz` |
+| Debian 13, Ubuntu and the like | `aicove_1.41_amd64.deb` | `apt install ./aicove_1.41_amd64.deb` |
+| Arch, Manjaro | `aicove-1.41-1-x86_64.pkg.tar.zst` | `pacman -U aicove-1.41-1-x86_64.pkg.tar.zst` |
 
 A newer version later: the same with `upgradepkg` (Slackware), or the same command again.
-Slackware 15.0 builds it with the SlackBuild (`aicove-1.4.SlackBuild.tar.gz` on the same page,
+Slackware 15.0 builds it with the SlackBuild (`aicove-1.41.SlackBuild.tar.gz` on the same page,
 its README says how).
 
 Or from the source: a C compiler, meson and ninja, and the libraries of X11 (libX11, libXi,
@@ -277,10 +287,10 @@ What to do by hand:
 
 All plain text, all yours to edit by hand.
 
-## Voices and pictures (optional)
+## Voices, pictures and listening (optional)
 
-Both are servers of their own that AIcove starts when needed; set them up in
-Settings → Pictures and Settings → Voice. Servers already running on their usual ports
+All three are servers of their own that AIcove starts when needed; set them up in
+Settings → Pictures, Settings → Voice and Settings → Listen. Servers already running on their usual ports
 (ComfyUI, AUTOMATIC1111 / Forge, Fooocus, Coqui TTS, Kokoro) are found there too.
 
 - **Pictures**: [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s
@@ -288,8 +298,43 @@ Settings → Pictures and Settings → Voice. Servers already running on their u
   (`~/loras`) gives personas their own faces.
 - **Voice**: [voxcpm-voices](https://github.com/overcatbe/voxcpm-voices), a VoxCPM2 voice
   server: pick, tune and keep voices, and a persona names the one it speaks with.
+- **Listen**: [whisper.cpp](https://github.com/ggml-org/whisper.cpp)'s whisper-server turns what
+  you say into text. Hold the microphone beside Send, talk, let go: the words land in the message
+  field, nothing is sent by itself. It records with PipeWire's `pw-record` (else ALSA's `arecord`).
 
-Not yet: talking to AIcove (speech to text).
+### Setting up Listen
+
+1. Build whisper.cpp (Vulkan works on NVIDIA, AMD and Intel; `-DGGML_CUDA=1` instead for CUDA on
+   NVIDIA, nothing for the CPU only):
+
+   ```
+   git clone https://github.com/ggml-org/whisper.cpp ~/src/whisper.cpp
+   cd ~/src/whisper.cpp
+   cmake -B build -DGGML_VULKAN=1
+   cmake --build build -j --config Release
+   ```
+
+2. Get a model. large-v3-turbo, quantised, is about 550 MB, fast and good:
+
+   ```
+   sh ./models/download-ggml-model.sh large-v3-turbo-q5_0
+   ```
+
+3. Make it one of AIcove's tools: a file `~/.config/aicove/tools/whisper.txt` with
+
+   ```
+   name: Whisper
+   group: AI helpers
+   description: Speech to text for the chat's microphone
+   start: exec build/bin/whisper-server -m models/ggml-large-v3-turbo-q5_0.bin -l en --host 127.0.0.1 --port 7880
+   folder: ~/src/whisper.cpp
+   address: http://127.0.0.1:7880
+   stop_everything: yes
+   ```
+
+   `-l en` is for English; `-l auto` lets it find the language itself, or name yours (`-l de`).
+   Settings → Listen shows it, and the microphone starts it on the first press. A whisper-server
+   on another machine of yours works too (Settings → Machines).
 
 ## From a terminal
 

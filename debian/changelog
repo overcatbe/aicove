@@ -1,3 +1,13 @@
+aicove (1.41) unstable; urgency=medium
+
+  * Machines for personas: they look at this computer and the machines in
+    ~/.ssh/config; commands only when allowed, each after your yes.
+  * No fixed number of tool rounds: older tool results are summed up at
+    70 % of the context, at 90 % it answers with what it has.
+  * Scotty, a new starter persona.
+
+ -- overcatbe <1771834+overcatbe@users.noreply.github.com>  Thu, 10 Dec 2026 18:54:52 +0200
+
 aicove (1.4) unstable; urgency=medium
 
   * Windows fit the screen and open at the size they had when closed.

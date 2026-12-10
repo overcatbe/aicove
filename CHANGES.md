@@ -1,6 +1,19 @@
 # What's new
 
-## Next
+## 1.41
+
+- **Machines for personas**: in the persona window, Machines lists this computer and the machines
+  in your `~/.ssh/config`. A persona with machines ticked looks at them by itself: the system,
+  packages, ports, programs, files and logs. Keys, passwords, browser profiles and VPN files are
+  never read, wherever they are. It only looks, unless you set it to "Look, and commands after your
+  yes": then every command shows you exactly what will run and waits for your yes. Root never: it
+  gives you the command. Jobs only look. Other machines are reached with AIcove's own key (Make its
+  key, Copy its line for `~/.ssh/authorized_keys` there), which can't forward anything; your own
+  keys are never offered. Every call is logged in `~/.local/state/aicove/machines.log`.
+- **No fixed number of tool rounds**: a persona may use as many tools as an answer needs (it was 6).
+  When its tool results fill 70 % of the model's context, the older ones are summed up and it goes
+  on; at 90 % it answers with what it has. A grey line in the chat says so. Jobs too.
+- **Scotty** is a new starter persona: a Scottish chief engineer who keeps an eye on your machines.
 
 - **Stop all is back** (the Python AIcove's Stop everything): in the top bar and at the right of
   the Settings tabs. It stops the model and every helper marked "Stop all stops it too" (pictures,
