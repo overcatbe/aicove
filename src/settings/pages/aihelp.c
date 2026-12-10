@@ -52,6 +52,14 @@ static const Kind SEARCH = {
        "started and stopped here."),
 };
 
+static const Kind LISTEN = {
+    { "whisper", "listen", "stt", NULL },
+    { { 7880, "whisper-server" }, { 0, NULL } },
+    0,
+    N_("What turns your speech into text (speech to text): whisper.cpp's whisper-server as one of your tools. "
+       "In the chat, hold the microphone beside Send and talk; the words land in the message field."),
+};
+
 typedef struct {
     int remote;                     /* index into R (another machine's), or -1 */
     int tool;                       /* index into T, or -1: something found on a port */
@@ -325,6 +333,11 @@ static void build_search(SysForm *f)
     build_kind(f, &SEARCH);
 }
 
+static void build_listen(SysForm *f)
+{
+    build_kind(f, &LISTEN);
+}
+
 const SysPage page_pictures = {
     .area = N_("AI"), .name = N_("Pictures"), .id = "ai/pictures",
     .words = "pictures images stable diffusion sd-server comfyui automatic1111 forge lora image server",
@@ -343,4 +356,10 @@ const SysPage page_search = {
     .about = "The web search the AIs use.",
 
     .build = build_search, .load = load,
+};
+const SysPage page_listen = {
+    .area = N_("AI"), .name = N_("Listen"), .id = "ai/listen",
+    .words = "listen stt speech to text whisper dictation microphone talk",
+    .about = "What turns your speech into text.",
+    .build = build_listen, .load = load,
 };

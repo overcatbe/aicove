@@ -75,7 +75,7 @@ static void read_machines(void)
 static void summary(const char *host, char *out, size_t n)
 {
     static RemoteItem it[REMOTE_MAX];
-    int ni = remote_known_host(host, it, REMOTE_MAX), models = 0, kinds[4] = { 0 };
+    int ni = remote_known_host(host, it, REMOTE_MAX), models = 0, kinds[RK_KINDS] = { 0 };
     for (int i = 0; i < ni; i++)
         if (!strcmp(it[i].host, host) && it[i].present) {
             models += it[i].kind == RK_MODEL;
@@ -84,8 +84,8 @@ static void summary(const char *host, char *out, size_t n)
     *out = 0;
     if (models)
         snprintf(out, n, ngettext("%d text model", "%d text models", (unsigned long) models), models);
-    static const char *const K[] = { NULL, N_("pictures"), N_("voice"), N_("search") };
-    for (int k = 1; k < 4; k++)
+    static const char *const K[RK_KINDS] = { NULL, N_("pictures"), N_("voice"), N_("search"), N_("listen") };
+    for (int k = 1; k < RK_KINDS; k++)
         if (kinds[k])
             snprintf(out + strlen(out), n - strlen(out), "%s%s", *out ? " · " : "", _(K[k]));
     if (!*out)
@@ -144,8 +144,9 @@ static void fill(void)
         if (remote_available(x->name)) {
             static RemoteItem it[REMOTE_MAX];
             int ni = remote_known_host(x->name, it, REMOTE_MAX);
-            static const char *const K[] = { N_("Text models"), N_("Pictures"), N_("Voice"), N_("Search") };
-            for (int k = 0; k < 4 && l < sizeof d; k++) {
+            static const char *const K[RK_KINDS] = { N_("Text models"), N_("Pictures"), N_("Voice"), N_("Search"),
+                                                     N_("Listen") };
+            for (int k = 0; k < RK_KINDS && l < sizeof d; k++) {
                 int first = 1;
                 for (int i = 0; i < ni && l < sizeof d; i++) {
                     if (strcmp(it[i].host, x->name) || it[i].kind != k)

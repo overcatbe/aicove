@@ -46,6 +46,7 @@ static int tool_kind(const char *id)
     static const struct { const char *prefix; int kind; } K[] = {
         { "pictures", RK_PICTURES }, { "image", RK_PICTURES }, { "sd-", RK_PICTURES },
         { "voice", RK_VOICE }, { "tts", RK_VOICE }, { "speech", RK_VOICE }, { "searxng", RK_SEARCH },
+        { "whisper", RK_LISTEN }, { "listen", RK_LISTEN }, { "stt", RK_LISTEN },
     };
     for (size_t i = 0; i < sizeof K / sizeof K[0]; i++)
         if (!strncmp(id, K[i].prefix, strlen(K[i].prefix)))
@@ -53,7 +54,7 @@ static int tool_kind(const char *id)
     return -1;
 }
 
-static const char *const KIND_NAMES[] = { "model", "pictures", "voice", "search" };
+static const char *const KIND_NAMES[RK_KINDS] = { "model", "pictures", "voice", "search", "listen" };
 
 static int port_of(const char *address)
 {
@@ -218,7 +219,7 @@ static int parse_items(const char *host, const char *json, RemoteItem *items, in
         snprintf(it->id, sizeof it->id, "%s", id);
         snprintf(it->name, sizeof it->name, "%s", name ? name : id);
         it->kind = -1;
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < RK_KINDS; k++)
             if (!strcmp(kind, KIND_NAMES[k]))
                 it->kind = k;
         if (it->kind < 0)
@@ -313,6 +314,7 @@ static const struct { int port, kind; const char *id, *name; } SERVERS[] = {
     { 7860, RK_PICTURES, "pictures", "AUTOMATIC1111 / Forge / sd-server" },
     { 7872, RK_VOICE, "voice", "voxcpm-voices" },
     { 8888, RK_SEARCH, "searxng", "SearXNG" },
+    { 7880, RK_LISTEN, "listen", "whisper-server" },
 };
 
 /* one line of what came back after its marker ("#ports", "#models 8080"), malloc'd; NULL none */
@@ -332,7 +334,7 @@ static char *section(const char *out, const char *marker)
 
 static SxJson *server_item(const char *id, const char *name, int kind, int port, const char *serve)
 {
-    static const char *const KINDS[] = { "model", "pictures", "voice", "search" };
+    static const char *const KINDS[RK_KINDS] = { "model", "pictures", "voice", "search", "listen" };
     SxJson *o = sx_json_new_object();
     sx_json_set(o, "id", sx_json_new_string(id));
     sx_json_set(o, "name", sx_json_new_string(name));

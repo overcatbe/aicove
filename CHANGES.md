@@ -15,6 +15,9 @@
 - **Other machines are easy to find**: Models, Pictures, Voice and Search start with a line saying
   which other machines are in use ("Also from other machines: 🖥 box") or "none in use", and a
   Machines… button beside it. Machines stay off until you press + in that tab.
+- **Listen: talk instead of typing.** Hold the microphone beside Send, talk, let go: your words land
+  in the message field (never sent by themselves). Speech to text is whisper.cpp's whisper-server, a
+  tool in the new Settings → Listen tab, started on the first press; another machine's works too.
 
 ## 1.4
 

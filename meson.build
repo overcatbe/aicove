@@ -54,7 +54,7 @@ aicove_sources = [
   'src/aicove/main.c', 'src/aicove/persona.c', 'src/aicove/stream.c', 'src/aicove/chat.c', 'src/aicove/editor.c',
   'src/aicove/face.c', 'src/aicove/history.c', 'src/aicove/log.c', 'src/aicove/jobs.c', 'src/aicove/jobwin.c',
   'src/aicove/aitools.c', 'src/aicove/picwin.c', 'src/aicove/plist.c', 'src/aicove/notice.c', 'src/aicove/md.c',
-  'src/aicove/voice.c', 'src/aicove/longchat.c', 'src/aicove/knowledge.c', 'src/aicove/knowwin.c', 'src/aicove/files.c',
+  'src/aicove/voice.c', 'src/aicove/listen.c', 'src/aicove/longchat.c', 'src/aicove/knowledge.c', 'src/aicove/knowwin.c', 'src/aicove/files.c',
   'src/aicove/writing.c', 'src/aicove/writewin.c', 'src/aicove/never.c', 'src/aicove/export.c',
   'src/aicove/talk.c', 'src/aicove/suggest.c', 'src/aicove/memory.c', 'src/aicove/memwin.c', 'src/aicove/chooser.c', 'src/aicove/askpass.c',
   'src/settings/form.c', 'src/settings/dialog.c', 'src/settings/llama.c', 'src/settings/tools.c',

@@ -14,11 +14,11 @@
 #include <string.h>
 #include <strings.h>
 
-extern const SysPage page_models, page_machines, page_pictures, page_voice, page_search, page_never;
+extern const SysPage page_models, page_machines, page_pictures, page_voice, page_listen, page_search, page_never;
 
-static const SysPage *const TABS[] = { &page_models, &page_machines, &page_pictures, &page_voice, &page_search,
+static const SysPage *const TABS[] = { &page_models, &page_machines, &page_pictures, &page_voice, &page_listen, &page_search,
                                        &page_never };
-static const char *const IDS[] = { "models", "machines", "pictures", "voice", "search", "never" };
+static const char *const IDS[] = { "models", "machines", "pictures", "voice", "listen", "search", "never" };
 #define N_TABS ((int) (sizeof TABS / sizeof TABS[0]))
 
 typedef struct {

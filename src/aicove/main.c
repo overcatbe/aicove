@@ -27,6 +27,7 @@
 #include "persona.h"
 #include "stream.h"
 #include "voice.h"
+#include "listen.h"
 #include "longchat.h"
 #include "knowledge.h"
 #include "files.h"
@@ -65,6 +66,8 @@ static struct {
     SxWidget *edit;                 /* ✎: the chosen persona's window */
     SxWidget *settings;             /* ⚙: Settings → Models */
     SxWidget *stopall;              /* Stop all: the model and the helpers marked for it */
+    SxWidget *mic;                  /* 🎤 beside Send: hold to talk (listen.c) */
+    int mic_on;                     /* held: recording */
     SxWidget *agent;                /* the agent: every persona's jobs */
     SxWidget *writing;              /* ✎: the Writing window */
     SxWidget *clock;                /* the clock: the chosen persona's jobs */
@@ -230,6 +233,7 @@ static void icon_destroy(SxWidget *w)
 
 static const SxClass ICON = { .name = "icon", .paint = icon_paint, .size = icon_size, .motion = icon_motion,
                               .release = icon_release, .destroy = icon_destroy };
+
 
 /* ---- a small button that lights up while it's on (the chat's tools) ---- */
 typedef struct {
@@ -528,6 +532,40 @@ static void start_answer(void);
 
 /* a line in the strip at the bottom (it may not be there yet while the window is built) */
 #define tell(...) do { if (A.log) log_add(A.log, __VA_ARGS__); } while (0)
+
+/* ---- 🎤: hold to talk, let go, the words land in the message field ---- */
+static void heard(const char *text, const char *error, void *data);
+
+static void mic_press(SxWidget *w, int x, int y, int button)
+{
+    (void) x;
+    (void) y;
+    if (button != 1 || A.mic_on)
+        return;
+    char msg[300];
+    if (!listen_begin(w->win->app, heard, NULL, msg, sizeof msg)) {
+        tell("%s", msg);
+        return;
+    }
+    A.mic_on = 1;
+    tell("%s", _("Listening … let go when you're done"));
+}
+
+static void mic_release(SxWidget *w, int x, int y, int inside)
+{
+    (void) w;
+    (void) x;
+    (void) y;
+    (void) inside;                  /* let go anywhere: the recording ends */
+    if (!A.mic_on)
+        return;
+    A.mic_on = 0;
+    listen_end();
+    tell("%s", _("Writing it down …"));
+}
+
+static const SxClass MIC = { .name = "mic", .paint = icon_paint, .size = icon_size, .motion = icon_motion,
+                             .press = mic_press, .release = mic_release, .destroy = icon_destroy };
 
 /* slynxsys's dialog.c (the persona window) asks for the app this way */
 SxApp *sys_app(void) { return A.app; }
@@ -1061,6 +1099,35 @@ static void input_changed(SxWidget *w, void *d)
     if (A.stream)
         return;
     model_wanted();
+}
+
+/* the words heard: after what's in the field already, the cursor at their end; like typing, they
+ * start the persona's model. Never sent by themselves: you read them first. */
+static void heard(const char *text, const char *error, void *data)
+{
+    (void) data;
+    if (!text) {
+        tell("%s", error ? error : _("Nothing heard."));
+        return;
+    }
+    const char *now = sx_textbox_get(A.input);
+    size_t n = strlen(now), tl = strlen(text);
+    char *all = malloc(n + tl + 2);
+    if (!all)
+        return;
+    int gap = n && now[n - 1] != ' ' && now[n - 1] != '\n';
+    snprintf(all, n + tl + 2, "%s%s%s", now, gap ? " " : "", text);
+    sx_textbox_set(A.input, all);
+    free(all);
+    sx_textbox_cursor_end(A.input);
+    sx_window_focus(A.win, A.input);
+    tell("%s", _("Heard: in the field, Send when it's right"));
+    if (A.np && A.chosen) {
+        close_bar();
+        if (!A.stream)
+            model_wanted();
+    }
+    sx_window_relayout(A.win);
 }
 
 static void mdrop_changed(SxWidget *w, void *d)
@@ -2890,6 +2957,8 @@ static void show_chosen(void)
     sx_widget_disable(A.send, !A.chosen);
     if (A.clip)                     /* a picture goes to someone */
         sx_widget_show(A.clip, A.chosen);
+    if (A.mic)                      /* and so do your words */
+        sx_widget_show(A.mic, A.chosen);
     measure(0);
 }
 
@@ -3353,6 +3422,9 @@ static void layout(SxWindow *w, void *d)
         int cw2, chh;
         sx_widget_size(A.clip, &cw2, &chh);
         sx_widget_place(A.clip, w->w - p - sw - p - cw2, ry + (ch - chh) / 2, cw2, chh);
+        int mw, mh;                 /* 🎤 left of it */
+        sx_widget_size(A.mic, &mw, &mh);
+        sx_widget_place(A.mic, w->w - p - sw - p - cw2 - p - mw, ry + (ch - mh) / 2, mw, mh);
     }
     for (int k = 0; k < 4; k++) {
         int pw, ph;
@@ -3721,6 +3793,9 @@ int main(int argc, char **argv)
     A.clip = icon_button(A.win, "image-x-generic", _("A picture with your message (a model with eyes sees it). "
                                                      "Pasting or dropping one works too."));
     sx_widget_on_change(A.clip, clip_clicked, NULL);
+    A.mic = icon_button(A.win, "music-microphone", _("Hold to talk; let go and your words land in the field "
+                                                       "(Settings → Listen)"));
+    A.mic->cls = &MIC;
     A.attach_lbl = sx_button_new(A.win, "", SX_BUTTON_NORMAL);
     sx_widget_on_change(A.attach_lbl, attach_removed, NULL);
     sx_widget_show(A.attach_lbl, 0);

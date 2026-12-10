@@ -11,7 +11,7 @@
 #include "tools.h"
 
 #define REMOTE_MAX 48
-enum { RK_MODEL, RK_PICTURES, RK_VOICE, RK_SEARCH };
+enum { RK_MODEL, RK_PICTURES, RK_VOICE, RK_SEARCH, RK_LISTEN, RK_KINDS };
 
 typedef struct {
     char host[64];                  /* the machine (a name from ~/.ssh/config) */
