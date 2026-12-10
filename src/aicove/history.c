@@ -316,7 +316,8 @@ int history_save(const Persona *p, char file[CHAT_FILE], SxWidget *chat, int too
         int who = chat_who(chat, i);
         const char *text = chat_text(chat, i);
         const char *pic = who == CHAT_YOU ? chat_picture(chat, i) : NULL;
-        if (who == CHAT_NOTE || who == CHAT_INFO || (!*text && !pic))
+        if (who == CHAT_NOTE || who == CHAT_INFO ||
+            (!*text && !pic && !(who == CHAT_MODEL && *chat_think(chat, i))))     /* thinking alone is kept */
             continue;
         put_s(&b, any ? "\n>> " : ">> ");
         put_s(&b, who == CHAT_YOU ? "you" : who == CHAT_PICTURE ? "picture" : p->name);

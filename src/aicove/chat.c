@@ -337,7 +337,19 @@ static int acts_of(const Chat *c, const Msg *m, int *out)
     }
     if (m->who == CHAT_YOU) {
         memcpy(out, YOU, sizeof YOU);
+        /* the last one, nobody answered it (stopped, or the answer failed): answer it */
+        int k = (int) (m - c->m) + 1;
+        while (k < c->n && (c->m[k].who == CHAT_NOTE || c->m[k].who == CHAT_INFO))
+            k++;
+        if (k >= c->n) {
+            out[3] = CHAT_A_AGAIN;
+            return 4;
+        }
         return 3;
+    }
+    if (m->who == CHAT_MODEL && !m->len && m->think_len) {     /* only thinking: answer again */
+        out[0] = CHAT_A_AGAIN;
+        return 1;
     }
     if (m->who == CHAT_MODEL && m->len) {
         memcpy(out, MODEL, sizeof MODEL);

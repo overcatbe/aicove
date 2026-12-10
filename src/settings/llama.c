@@ -23,6 +23,7 @@
  * (-b/-ub 2048) unless it says otherwise, or pictures don't fit. */
 #define _GNU_SOURCE
 #include "llama.h"
+#include "tools.h"
 #include "slynx.h"
 #include <ctype.h>
 #include <dirent.h>
@@ -267,6 +268,20 @@ pid_t llama_running(char *model, size_t n)
         snprintf(p, sizeof p, "/proc/%s", e->d_name);
         if (strcmp(comm, "llama-server") || stat(p, &st) != 0 || st.st_uid != getuid())
             continue;                   /* yours only */
+        char state = 0;                 /* a dead one nobody has reaped yet (Z) doesn't run */
+        snprintf(p, sizeof p, "/proc/%s/stat", e->d_name);
+        f = fopen(p, "re");
+        if (f) {
+            char sb[512];
+            size_t sn = fread(sb, 1, sizeof sb - 1, f);
+            sb[sn] = 0;
+            fclose(f);
+            char *close = strrchr(sb, ')');
+            if (close && close[1] == ' ')
+                state = close[2];
+        }
+        if (state == 'Z' || state == 'X')
+            continue;
         snprintf(p, sizeof p, "/proc/%s/cmdline", e->d_name);
         f = fopen(p, "re");
         if (!f)
@@ -537,6 +552,7 @@ int llama_start(const Launcher *l, char *msg, int len)
             add(&a, "2048");
         }
     }
+    tools_stop_for_model();             /* the helpers that never share the GPU with a model go first */
     return launch(&a, msg, len);
 }
 
@@ -547,6 +563,7 @@ int llama_start_file(const char *path, char *msg, int len)
         return 0;
     add(&a, "-ngl");
     add(&a, "999");
+    tools_stop_for_model();
     return launch(&a, msg, len);
 }
 
@@ -562,5 +579,18 @@ int llama_stop(char *msg, int len)
         return 0;
     }
     snprintf(msg, (size_t) len, "%s", _("Stopped."));
+    return 1;
+}
+
+int llama_stop_wait(char *msg, int len)
+{
+    if (!llama_stop(msg, len))
+        return 0;
+    for (int i = 0; i < 100 && llama_running(NULL, 0); i++)     /* 10 s: its memory free again */
+        usleep(100000);
+    if (llama_running(NULL, 0)) {
+        snprintf(msg, (size_t) len, "%s", _("The running model doesn't stop."));
+        return 0;
+    }
     return 1;
 }

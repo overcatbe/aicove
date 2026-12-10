@@ -778,6 +778,9 @@ int job_run(const char *persona_id, const char *job_id)
                     sx_json_push(msgs, t);
                     free(result);
                 }
+                /* a helper (pictures) put the model away (one GPU): back before it goes on */
+                if (!answering(running, sizeof running))
+                    start_model(&p, j.model, running, sizeof running, err, sizeof err);
             } else if (text && *text) {
                 answer = strdup(text);
             } else {

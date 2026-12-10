@@ -1,5 +1,18 @@
 # What's new
 
+## Next
+
+- **Stop all is back** (the Python AIcove's Stop everything): in the top bar and at the right of
+  the Settings tabs. It stops the model and every helper marked "Stop all stops it too" (pictures,
+  voice …); the tools' `stop_everything: yes` lines count again.
+- **Pictures and the model share the GPU properly**: a helper marked `not_with_model: yes` (a tick
+  in the tool's window) stops the model before it starts, so it gets the GPU's memory instead of
+  falling back to the CPU; loading a model stops such helpers. When a picture put the model away in
+  the middle of an answer, the same model starts again and the answer goes on (jobs too).
+- **Thinking isn't thrown away any more**: an answer that only thought (you pressed Stop, or the
+  Length ran out while it was thinking) stays with its thinking, a short note and "answer again"
+  under it. Your last message that got no answer has "answer again" too.
+
 ## 1.4
 
 - **Windows fit the screen and keep their size**: the Jobs window asked for 1490 px at any scale, so

@@ -25,6 +25,7 @@ typedef struct {
     const char *cat_names[MAX_CATS + 1];
     int n_cats;
     SxWidget *name, *desc, *cat, *new_cat, *start, *stop, *folder, *address, *terminal, *not_with;
+    SxWidget *stop_all, *not_with_model;
     SxWidget *label[TOOL_BUTTONS], *cmd[TOOL_BUTTONS], *del;
 } Win;
 
@@ -114,6 +115,8 @@ static void on_save(SxWidget *w, void *data)
     snprintf(t.address, sizeof t.address, "%s", sx_entry_get(W->address));
     t.terminal = sx_check_get(W->terminal);
     snprintf(t.not_with, sizeof t.not_with, "%s", sx_entry_get(W->not_with));
+    t.stop_all = sx_check_get(W->stop_all);
+    t.not_with_model = sx_check_get(W->not_with_model);
     t.n_buttons = 0;
     for (int b = 0; b < TOOL_BUTTONS; b++) {
         const char *l = sx_entry_get(W->label[b]), *cm = sx_entry_get(W->cmd[b]);
@@ -285,6 +288,11 @@ void tool_window_open(const Tool *t, const Tool *all, int n, void (*done)(void))
     w->not_with = sx_entry_new(win, t ? t->not_with : "", _("file names of other tools, with commas"));
     sx_entry_chars(w->not_with, 52);
     form_row(f, N_("Stop first"), w->not_with);
+    w->stop_all = sx_check_new(win, _("Stop all stops it too"), t && t->stop_all);
+    form_wide(f, w->stop_all);
+    w->not_with_model = sx_check_new(win, _("Never on together with a model loaded here: starting it stops the model, "
+                                            "loading a model stops it (one GPU's memory)"), t && t->not_with_model);
+    form_wide(f, w->not_with_model);
     form_text(f, _("Those are stopped before this one starts (two that want the same port or the GPU)."));
 
     form_heading(f, N_("Actions"));

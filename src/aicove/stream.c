@@ -34,6 +34,8 @@ struct Stream {
     size_t len, cap;
     char other[1024];               /* the first line that wasn't an event (an error, likely) */
     int got_text, stopped, overflow;
+    int got_think;                  /* it thought (words in the fold) */
+    int out_of_length;              /* the server ended it at max_tokens (finish_reason "length") */
     int in_think;                   /* the text began with <think>: thinking until </think> (-1 not known yet) */
     int busy_timer;                 /* tells the idle stop the model is busy, every 30 s until the end */
     /* tools the model asks for, put together from its pieces */
@@ -51,8 +53,14 @@ static void event(Stream *s, const char *json)
     SxJson *delta = sx_json_get(sx_json_at(sx_json_get(j, "choices"), 0), "delta");
     const char *text = sx_json_str(sx_json_get(delta, "content"));
     const char *think = sx_json_str(sx_json_get(delta, "reasoning_content"));
-    if (think && *think && s->calls.thinking)
-        s->calls.thinking(think, s->calls.data);
+    const char *why = sx_json_str(sx_json_get(sx_json_at(sx_json_get(j, "choices"), 0), "finish_reason"));
+    if (why && !strcmp(why, "length"))
+        s->out_of_length = 1;
+    if (think && *think) {
+        s->got_think = 1;
+        if (s->calls.thinking)
+            s->calls.thinking(think, s->calls.data);
+    }
     char *buf = text && *text ? strdup(text) : NULL, *t = buf;
     if (t) {                        /* Some templates put the thinking into the text inside <think> ... </think>. */
         if (s->in_think < 0) {
@@ -67,6 +75,8 @@ static void event(Stream *s, const char *json)
             char *close = strstr(t, "</think>");
             if (close)
                 *close = 0;
+            if (*t)
+                s->got_think = 1;
             if (*t && s->calls.thinking)
                 s->calls.thinking(t, s->calls.data);
             if (close) {
@@ -188,6 +198,10 @@ static void error_text(Stream *s, int code, char *out, size_t n)
         sx_json_free(j);
     } else if (code)
         snprintf(out, n, _("Talking to the model failed (curl %d)."), code);
+    else if (s->got_think && s->out_of_length)
+        snprintf(out, n, "%s", _("Out of length while thinking: Length longer, or Thinking off."));
+    else if (s->got_think)
+        snprintf(out, n, "%s", _("Only thinking, no answer."));
     else
         snprintf(out, n, "%s", _("The model gave no answer."));
 }

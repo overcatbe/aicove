@@ -36,6 +36,7 @@
 #include "md.h"
 #include "../settings/llama.h"
 #include "../settings/remote.h"
+#include "../settings/tools.h"
 #include "../settings/sys.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -63,6 +64,7 @@ static struct {
     SxWidget *hist;                 /* the list button: the chosen persona's saved chats */
     SxWidget *edit;                 /* ✎: the chosen persona's window */
     SxWidget *settings;             /* ⚙: Settings → Models */
+    SxWidget *stopall;              /* Stop all: the model and the helpers marked for it */
     SxWidget *agent;                /* the agent: every persona's jobs */
     SxWidget *writing;              /* ✎: the Writing window */
     SxWidget *clock;                /* the clock: the chosen persona's jobs */
@@ -111,6 +113,8 @@ static struct {
     int start_next;                 /* start this one once the old one is gone (-1 none) */
     int ticks, timer;               /* the waiting: how long so far, its timer (0 none) */
     int pending;                    /* Send was pressed while the model started: it goes when it runs */
+    int answer_model;               /* the model that ran when the answer began (-1 none known) */
+    int resume;                     /* a helper (pictures) stopped it: the answer goes on when it runs again */
     SxWidget *grip;                 /* the message field's top edge: dragged, it's as tall as you like */
     SxWidget *log_grip;             /* the strip's top edge: dragged, more or fewer rows */
     int input_h;                    /* the height you dragged it to (0: as its text needs) */
@@ -665,6 +669,9 @@ static void props_done(SxApp *app, int code, const char *out, void *data)
     A.n_ctx = n > 0 ? (int) n : 0;
 }
 
+static void end_answer(const char *error);
+static void next_call(void);
+
 static void models_done(SxApp *app, int code, const char *out, void *data)
 {
     (void) app;
@@ -690,6 +697,13 @@ static void models_done(SxApp *app, int code, const char *out, void *data)
     if (*A.running && A.starting >= 0) {   /* it answers: started */
         tell(_("%s runs"), ename(A.starting));
         A.starting = -1;
+    }
+    if (*A.running && A.resume && A.starting < 0 && A.start_next < 0) {    /* back: the answer goes on */
+        A.resume = 0;
+        if (A.cancel)
+            end_answer(NULL);
+        else
+            next_call();
     }
     if (*A.running && A.pending && A.starting < 0 && A.start_next < 0) {
         A.pending = 0;
@@ -912,11 +926,21 @@ static void wait_tick(SxApp *app, void *data)
             note(m);
             A.starting = -1;
             A.pending = 0;
+            if (A.resume) {         /* the answer it was coming back for ends here */
+                A.resume = 0;
+                A.tooling = 0;
+                end_answer(NULL);
+            }
         } else if (A.ticks < 1200) {        /* asked until it answers (10 minutes at most) */
             check_model();
             wait_again(A.ticks < 20 ? 1000 : 3000);
         } else {
             A.starting = -1;
+            if (A.resume) {
+                A.resume = 0;
+                A.tooling = 0;
+                end_answer(_("No model answers."));
+            }
         }
     } else if (A.pending) {         /* a message waits for a model that loads (started elsewhere) */
         if (A.ticks < 600 && something_runs()) {
@@ -1148,12 +1172,16 @@ static void end_answer(const char *error)
     sx_json_free(A.queue);
     A.queue = NULL;
     A.rounds = A.tooling = A.cancel = 0;
-    if (!*chat_text(chat, A.answer)) {      /* nothing came: no empty bubble left behind */
+    int empty = A.answer < chat_count(chat) && !*chat_text(chat, A.answer);
+    if (empty && *chat_think(chat, A.answer)) {    /* only thinking came: it stays, answer again under it */
+        if (!error)
+            error = _("Stopped.");
+    } else if (empty) {             /* nothing came: no empty bubble left behind */
         chat_remove(chat, A.answer);
         /* and your words back into the field (when it's free), not left in the chat: sent again
          * they'd make two of yours in a row, which some models (Gemma) refuse */
         int you = A.answer - 1;
-        if (error && chat_who(chat, you) == CHAT_YOU && A.stream_of == A.cur && !*sx_textbox_get(A.input)) {
+        if (chat_who(chat, you) == CHAT_YOU && A.stream_of == A.cur && !*sx_textbox_get(A.input)) {
             sx_textbox_set(A.input, chat_text(chat, you));
             sx_textbox_cursor_end(A.input);
             chat_remove(chat, you);
@@ -1405,10 +1433,12 @@ static void msg_action(SxWidget *w, int i, int action, void *data)
         history_save(&A.p[who], A.files[who], w, A.tools[who]);
         show_chosen();              /* a covered message gone: the summary goes (sofar_update) */
     } else if (action == CHAT_A_AGAIN) {    /* this answer and what came after go; it answers anew */
-        if (A.stream || A.tooling || who != A.cur) {
+        if (A.stream || A.tooling || A.resume || who != A.cur) {
             tell("%s", _("Stop the answer first."));
             return;
         }
+        if (chat_who(w, i) == CHAT_YOU)     /* your message nobody answered: answered now */
+            i++;
         while (chat_count(w) > i)
             chat_remove(w, chat_count(w) - 1);
         history_save(&A.p[who], A.files[who], w, A.tools[who]);
@@ -1559,6 +1589,18 @@ static void next_call(void)
             picture_busy(1);
         aitools_run(A.app, A.p[A.stream_of].dir, A.p[A.stream_of].lora, name ? name : "", args ? args : "{}",
                     tool_done, NULL);
+        return;
+    }
+    if (!something_runs() && A.answer_model >= 0) {    /* a helper put the model away (one GPU): back first */
+        A.resume = 1;
+        tell(_("Starting %s again for the answer"), ename(A.answer_model));
+        if (!start_model(A.answer_model)) {
+            A.resume = 0;
+            A.tooling = 0;
+            end_answer(_("No model answers."));
+        }
+        show_model();
+        update_button();
         return;
     }
     sx_json_free(A.queue);
@@ -1931,6 +1973,8 @@ static char *request_for(int who)
         int w = chat_who(chat, i);
         if (w == CHAT_NOTE || w == CHAT_INFO || w == CHAT_PICTURE)
             continue;
+        if (w == CHAT_MODEL && !*chat_text(chat, i))   /* an answer that only thought: nothing said */
+            continue;
         SxJson *content = w == CHAT_YOU ? user_content(who, chat, i, eyes) : sx_json_new_string(chat_text(chat, i));
         if (w == last) {            /* two from the same side in a row (some models refuse that): one */
             join_content(sx_json_at(msgs, sx_json_len(msgs) - 1), content);
@@ -2191,6 +2235,12 @@ static void send_message(void)
         stream_stop(A.stream);
         return;
     }
+    if (A.resume) {                 /* the model comes back for the answer: it ends now */
+        A.resume = 0;
+        A.tooling = 0;
+        end_answer(NULL);
+        return;
+    }
     if (A.tooling) {                /* a tool runs: the answer ends when it's back */
         A.cancel = 1;
         tell("%s", _("Stopping …"));
@@ -2431,7 +2481,8 @@ static void answer_now(int who)
     snprintf(A.stream_id, sizeof A.stream_id, "%s", A.p[who].id);
     A.answer = chat_add(chat, CHAT_MODEL, "");
     static const StreamCalls calls = { on_piece, on_thinking, on_done, on_stats, on_tool_calls, NULL };
-    A.rounds = A.tooling = A.cancel = 0;
+    A.rounds = A.tooling = A.cancel = A.resume = 0;
+    A.answer_model = running_index();
     A.stream = req ? stream_start(A.app, req, &calls) : NULL;
     free(req);
     if (!A.stream) {
@@ -2614,6 +2665,35 @@ static void settings_clicked(SxWidget *w, void *d)
     (void) d;
     never_model(A.running);         /* Never write's tab says what this model can't block */
     settings_open("models");
+}
+
+/* Stop all: an answer on its way ends first, then the model and the helpers go */
+static void stopped_all(SxApp *app, void *data)
+{
+    (void) app;
+    (void) data;
+    check_model();
+}
+
+static void stopall_clicked(SxWidget *w, void *d)
+{
+    (void) w;
+    (void) d;
+    if (A.stream)
+        stream_stop(A.stream);
+    if (A.tooling)
+        A.cancel = 1;
+    A.start_next = -1;
+    A.starting = -1;
+    A.pending = 0;
+    A.resume = 0;
+    char msg[700];
+    tools_stop_all(msg, sizeof msg);
+    *A.running = 0;
+    tell("%s", msg);
+    show_model();
+    update_button();
+    sx_after(A.app, 1500, stopped_all, NULL);
 }
 
 static void save_settings(void)
@@ -3183,11 +3263,11 @@ static void layout(SxWindow *w, void *d)
     /* the general bar: personas left, slynxsys's AI settings right */
     int bw, bh;                     /* its icons fill it: no padding but their own 2 px */
     {                               /* from the left, each as wide as its icon and name */
-        SxWidget *top[] = { A.menu, A.writing, A.agent, A.settings };
+        SxWidget *top[] = { A.menu, A.writing, A.agent, A.settings, A.stopall };
         int tx = p - sx_px(A.app, MENU_PAD);    /* the first icon in line with what's under it */
         if (tx < 0)
             tx = 0;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             sx_widget_size(top[i], &bw, &bh);
             sx_widget_place(top[i], tx, 0, bw, gh);
             tx += bw;
@@ -3567,6 +3647,9 @@ int main(int argc, char **argv)
     A.clock = icon_named(icon_button(A.win, "appointment-soon", _("This persona's jobs")), _("Jobs"));
     sx_widget_on_change(A.clock, clock_clicked, NULL);
     sx_widget_on_change(A.settings, settings_clicked, NULL);
+    A.stopall = menu_item(A.win, "media-playback-stop", _("Stop all"),
+                          _("The model and every helper marked for it (pictures, voice …)"));
+    sx_widget_on_change(A.stopall, stopall_clicked, NULL);
     A.hist = icon_named(icon_button(A.win, "text-x-log", _("This persona's saved chats")), _("Chats"));
     A.know = icon_named(icon_button(A.win, "folder-documents", _("Knowledge")), _("Knowledge"));
     sx_widget_on_change(A.know, know_clicked, NULL);
@@ -3589,6 +3672,7 @@ int main(int argc, char **argv)
     A.bar = 1;                      /* open at the start: choose who you talk to */
     A.model = sx_label_new(A.win, "", SX_LABEL_SMALL);
     A.starting = A.start_next = -1;
+    A.answer_model = -1;
     static const char *const NONE[] = { "" };
     A.mdrop = sx_dropdown_new(A.win, NONE, 0, -1);
     sx_widget_on_change(A.mdrop, mdrop_changed, NULL);

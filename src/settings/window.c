@@ -8,6 +8,7 @@
 #include "slynx.h"
 #include "sys.h"
 #include "window.h"
+#include "tools.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,7 @@ typedef struct {
     SxWindow *win;
     SxScroll *scroll;
     SxWidget *tabs, *title, *about, *status, *apply, *revert, *close;
+    SxWidget *stop_all;             /* Stop all, at the right end of the tab row */
     SysForm *form;
     int tab;
 } Set;
@@ -187,8 +189,11 @@ static void layout(SxWindow *w, void *data)
     sx_widget_size(s->about, &bw, &bh);
     sx_widget_place(s->about, x, y, right - x, bh);
     y += bh + pad;
+    int sw, sh;                     /* Stop all at the right end of the tab row */
+    sx_widget_size(s->stop_all, &sw, &sh);
     sx_widget_size(s->tabs, &bw, &bh);
-    sx_widget_place(s->tabs, x, y, right - x, bh);
+    sx_widget_place(s->tabs, x, y, right - x - sw - 2 * pad, bh);
+    sx_widget_place(s->stop_all, right - sw, y + (bh - ch) / 2, sw, ch);
     y += bh + pad;
     SxWidget *header = s->form ? form_get_header(s->form) : NULL;
     if (header) {
@@ -212,6 +217,34 @@ static void layout(SxWindow *w, void *data)
     bx -= pad + bw;
     sx_widget_place(s->revert, bx, by, bw, ch);
     sx_widget_place(s->status, x, by, bx - pad - x, ch);
+}
+
+/* Stop all: the model and the helpers marked for it; the tab shown again a moment later, when
+ * they've gone (unless it has changes not applied) */
+static SysForm *STOPPED_ON;
+
+static void stop_all_shown(SxApp *app, void *data)
+{
+    (void) app;
+    Set *s = data;
+    if (S == s && s->form && s->form == STOPPED_ON && !form_dirty(s->form)) {
+        const SysPage *p = form_page(s->form);
+        if (p->load)
+            p->load(s->form);
+        sx_window_relayout(s->win);
+    }
+    STOPPED_ON = NULL;
+}
+
+static void on_stop_all(SxWidget *w, void *data)
+{
+    (void) w;
+    Set *s = data;
+    char msg[700];
+    tools_stop_all(msg, sizeof msg);
+    sx_label_set(s->status, msg);
+    STOPPED_ON = s->form;
+    sx_after(s->win->app, 1500, stop_all_shown, s);
 }
 
 static void on_destroy(SxWindow *w, void *data)
@@ -258,6 +291,9 @@ void settings_open(const char *id)
     sx_widget_on_change(s->revert, on_revert, s);
     sx_widget_on_change(s->apply, on_apply, s);
     sx_widget_on_change(s->close, on_close_button, s);
+    s->stop_all = sx_button_new(s->win, _("Stop all"), SX_BUTTON_NORMAL);
+    sx_widget_tip(s->stop_all, _("The model and every helper marked \"Stop all stops it too\" (pictures, voice …)"));
+    sx_widget_on_change(s->stop_all, on_stop_all, s);
     s->scroll = sx_scroll_new(s->win);
     s->win->layout = layout;
     s->win->on_destroy = on_destroy;

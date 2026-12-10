@@ -18,6 +18,8 @@ typedef struct {
     char button_label[TOOL_BUTTONS][48], button_cmd[TOOL_BUTTONS][512];
     int n_buttons;
     char not_with[256];             /* other tools stopped before this one starts */
+    int stop_all;                   /* Stop all stops it too (stop_everything: yes) */
+    int not_with_model;             /* never on together with a model loaded here (not_with_model: yes) */
     char extra[2048];               /* lines we don't know: kept as they are */
     char remote[64];                /* another machine's helper (remote.c): started there, a tunnel here */
 } Tool;
@@ -38,5 +40,10 @@ void tool_button(const Tool *t, int i);         /* its extra button: in a termin
 void tool_open(const Tool *t);                  /* its address, in the browser */
 int tool_log(const Tool *t, char *path, int len);   /* 1: it has one */
 void tool_terminal(const char *script, const char *folder);   /* a terminal window running it, kept until Enter */
+/* before a model loads here: the tools marked not_with_model that run are stopped */
+void tools_stop_for_model(void);
+/* Stop all: the model (here, or another machine's through the tunnel) and every tool marked
+ * stop_everything that runs; msg says what went. 1 something stopped */
+int tools_stop_all(char *msg, int len);
 
 #endif

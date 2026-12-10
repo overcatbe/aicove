@@ -3,8 +3,9 @@
 /* Tools: slynx's own, read and run here:
  *
  *   ~/.config/slynx/tools/<id>.txt      name, description, group, start, stop, folder, address,
- *                                       terminal, not_with, button: Label | command; lines we
- *                                       don't know are kept as they are
+ *                                       terminal, not_with, stop_everything, not_with_model,
+ *                                       button: Label | command; lines we don't know are kept
+ *                                       as they are
  *   ~/.cache/slynx/tools/<id>.pid|log   a tool with a start and no stop is kept running by us:
  *                                       its own session (setsid), its pid and its output there
  *
@@ -12,6 +13,7 @@
  * address by whether it answers there; with neither there's no telling. */
 #define _GNU_SOURCE
 #include "tools.h"
+#include "llama.h"
 #include "remote.h"
 #include "slynx.h"
 #include <dirent.h>
@@ -52,6 +54,11 @@ static const char *run_dir(void)
     return d;
 }
 
+static int yes(const char *v)
+{
+    return !strcasecmp(v, "yes") || !strcmp(v, "true") || !strcmp(v, "1");
+}
+
 static int read_tool(const char *path, Tool *t)
 {
     FILE *f = fopen(path, "r");
@@ -78,8 +85,10 @@ static int read_tool(const char *path, Tool *t)
         else if (!strcmp(k, "stop")) snprintf(t->stop, sizeof t->stop, "%s", v);
         else if (!strcmp(k, "folder")) snprintf(t->folder, sizeof t->folder, "%s", v);
         else if (!strcmp(k, "address")) snprintf(t->address, sizeof t->address, "%s", v);
-        else if (!strcmp(k, "terminal")) t->terminal = !strcasecmp(v, "yes") || !strcmp(v, "true") || !strcmp(v, "1");
+        else if (!strcmp(k, "terminal")) t->terminal = yes(v);
         else if (!strcmp(k, "not_with")) snprintf(t->not_with, sizeof t->not_with, "%s", v);
+        else if (!strcmp(k, "stop_everything")) t->stop_all = yes(v);
+        else if (!strcmp(k, "not_with_model")) t->not_with_model = yes(v);
         else if (!strcmp(k, "button") && t->n_buttons < TOOL_BUTTONS && strchr(v, '|')) {
             char *bar = strchr(v, '|');
             *bar = 0;
@@ -390,6 +399,12 @@ int tool_start(const Tool *all, int n, const Tool *t, char *msg, int len)
                 char m[200];
                 tool_stop(&all[i], m, sizeof m);
             }
+    /* never with a model loaded here (one GPU's memory for both): the model goes first, and is
+     * gone before it starts. Another machine's model takes nothing here. */
+    if (t->not_with_model && tool_state(t) < TOOL_STARTING && llama_running(NULL, 0)) {
+        char m[200];
+        llama_stop_wait(m, sizeof m);
+    }
     if (kept(t)) {
         if (tool_state(t) >= TOOL_STARTING) {
             snprintf(msg, (size_t) len, _("%s is already running."), t->title);
@@ -415,6 +430,41 @@ int tool_start(const Tool *all, int n, const Tool *t, char *msg, int len)
     else
         in_background(t, t->start, 0);
     snprintf(msg, (size_t) len, _("Starting %s …"), t->title);
+    return 1;
+}
+
+void tools_stop_for_model(void)
+{
+    static Tool all[TOOL_MAX];
+    int n = tools_load(all, TOOL_MAX);
+    for (int i = 0; i < n; i++)
+        if (all[i].not_with_model && !*all[i].remote && tool_state(&all[i]) >= TOOL_STARTING) {
+            char m[200];
+            tool_stop(&all[i], m, sizeof m);
+        }
+}
+
+int tools_stop_all(char *msg, int len)
+{
+    char done[600] = "", m[300];
+    size_t used = 0;
+    if (remote_tunnel(LLAMA_PORT, NULL, 0, NULL, 0)) {     /* another machine's model: there, and the tunnel */
+        if (remote_stop_port(LLAMA_PORT, m, sizeof m))
+            used += (size_t) snprintf(done + used, sizeof done - used, "%s", _("the model"));
+    } else if (llama_running(NULL, 0) && llama_stop(m, sizeof m)) {
+        used += (size_t) snprintf(done + used, sizeof done - used, "%s", _("the model"));
+    }
+    static Tool all[TOOL_MAX];
+    int n = tools_load(all, TOOL_MAX);
+    for (int i = 0; i < n && used < sizeof done - 1; i++)
+        if (all[i].stop_all && tool_state(&all[i]) >= TOOL_STARTING && tool_stop(&all[i], m, sizeof m))
+            used += (size_t) snprintf(done + used, sizeof done - used, "%s%s", used ? ", " : "", all[i].title);
+    if (!*done) {
+        snprintf(msg, (size_t) len, "%s", _("Nothing ran."));
+        return 0;
+    }
+    /* TRANSLATORS: %s is a list: "the model, Pictures, Voice configurator" */
+    snprintf(msg, (size_t) len, _("Stopped: %s"), done);
     return 1;
 }
 
@@ -514,6 +564,10 @@ int tool_save(Tool *t, char *msg, int len)
     if (t->terminal)
         put(f, "terminal", "yes");
     put(f, "not_with", t->not_with);
+    if (t->stop_all)
+        put(f, "stop_everything", "yes");
+    if (t->not_with_model)
+        put(f, "not_with_model", "yes");
     for (int b = 0; b < t->n_buttons; b++)
         if (*t->button_label[b] && *t->button_cmd[b]) {
             char v[600];

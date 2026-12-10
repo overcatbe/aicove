@@ -28,6 +28,7 @@ pid_t llama_running(char *model, size_t n);     /* a llama-server of yours: its 
 int llama_start(const Launcher *l, char *msg, int len);
 int llama_start_file(const char *path, char *msg, int len);
 int llama_stop(char *msg, int len);             /* 1 stopped (or nothing ran) */
+int llama_stop_wait(char *msg, int len);        /* the same, and back when it's gone (10 s at most) */
 /* the idle stop: a model nobody used for llama_idle_minutes (0: never) is stopped by a watcher
  * started with it; everything that uses the model calls llama_used */
 void llama_used(void);
