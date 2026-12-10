@@ -8,6 +8,7 @@
  *   Name and picture    its name, its face (cut square, kept small as picture.png)
  *   Prompt              who it is: your words, only yours
  *   Memory              About me, Story so far, World, Style and rules: one memory per line
+ *   Machines            which machines it may reach: this one, and the Hosts in ~/.ssh/config
  *   Model               which of slynxsys's models it likes to run on
  *   Settings            for all models, or for one model only (models/<model>.txt): empty is the
  *                       model's own
@@ -21,8 +22,10 @@
 #include "persona.h"
 #include "voice.h"
 #include "files.h"
+#include "machines.h"
 #include "knowledge.h"
 #include "../settings/sys.h"
+#include "../settings/remote.h"
 #include <X11/keysym.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,11 +35,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { F_NAME, F_PROMPT, F_MEMORY, F_MODEL, F_RATINGS, F_SETTINGS, N_FOLD };
+enum { F_NAME, F_PROMPT, F_MEMORY, F_MACHINES, F_MODEL, F_RATINGS, F_SETTINGS, N_FOLD };
 static const char *const FOLD_TITLES[N_FOLD] = {
-    N_("Name and picture"), N_("Prompt"), N_("Memory"), N_("Model"), N_("Ratings"), N_("Settings"),
+    N_("Name and picture"), N_("Prompt"), N_("Memory"), N_("Machines"), N_("Model"), N_("Ratings"), N_("Settings"),
 };
 #define MAX_MODELS 64
+#define MAX_HOSTS 33                /* this machine and 32 from ~/.ssh/config */
 
 typedef struct Editor Editor;
 struct Editor {
@@ -61,6 +65,11 @@ struct Editor {
     int n_models;
     char mids[MAX_MODELS][64], mnames[MAX_MODELS][128];
     SxWidget *mcheck[MAX_MODELS];
+    /* machines: "here" and ~/.ssh/config's Hosts, a tick each */
+    int n_hosts;
+    char hosts[MAX_HOSTS][64];
+    SxWidget *hcheck[MAX_HOSTS];
+    SxWidget *key_make, *key_copy, *key_note;   /* AIcove's own key for the other machines */
     /* settings: for all models (0) or one (1 + its index); what's typed is kept per choice */
     SxWidget *scope, *knob[32];
     int shown;
@@ -224,6 +233,29 @@ static int model_listed(const char *models, const char *id)
     return 0;
 }
 
+/* "a, b": the ids whose tick is on, then the ones in had that have no tick here (kept as written) */
+static void ticked_list(char *out, size_t n, char (*ids)[64], SxWidget **checks, int count, const char *had)
+{
+    char list[512];
+    *out = 0;
+    for (int i = 0; i < count; i++)
+        if (sx_check_get(checks[i])) {
+            size_t l = strlen(out);
+            snprintf(out + l, n - l, "%s%s", l ? ", " : "", ids[i]);
+        }
+    snprintf(list, sizeof list, "%s", had);
+    for (char *save = NULL, *one = strtok_r(list, ",", &save); one; one = strtok_r(NULL, ",", &save)) {
+        sx_trim(one);
+        int known = 0;
+        for (int i = 0; i < count && !known; i++)
+            known = !strcasecmp(one, ids[i]);
+        if (*one && !known) {
+            size_t l = strlen(out);
+            snprintf(out + l, n - l, "%s%s", l ? ", " : "", one);
+        }
+    }
+}
+
 static void fill(Editor *e)
 {
     e->loading = 1;
@@ -259,6 +291,8 @@ static void fill(Editor *e)
     }
     for (int i = 0; i < e->n_models; i++)
         sx_check_set(e->mcheck[i], model_listed(p->models, e->mids[i]));
+    for (int i = 0; i < e->n_hosts; i++)
+        sx_check_set(e->hcheck[i], model_listed(p->machines, e->hosts[i]));
     e->sets[0] = p->set;
     for (int i = 0; i < e->n_models; i++)
         persona_model_settings_read(p, e->mids[i], &e->sets[i + 1]);
@@ -377,26 +411,9 @@ static int save(Editor *e)
         }
     Persona p = e->p;               /* the same id, folder, picture, other lines */
     snprintf(p.name, sizeof p.name, "%s", name);
-    /* models: the ticked ones, and any written there that slynxsys doesn't have (kept) */
-    char models[512] = "";
-    for (int i = 0; i < e->n_models; i++)
-        if (sx_check_get(e->mcheck[i])) {
-            size_t l = strlen(models);
-            snprintf(models + l, sizeof models - l, "%s%s", l ? ", " : "", e->mids[i]);
-        }
-    char list[512];
-    snprintf(list, sizeof list, "%s", e->p.models);
-    for (char *save_ = NULL, *one = strtok_r(list, ",", &save_); one; one = strtok_r(NULL, ",", &save_)) {
-        sx_trim(one);
-        int known = 0;
-        for (int i = 0; i < e->n_models && !known; i++)
-            known = !strcasecmp(one, e->mids[i]);
-        if (*one && !known) {
-            size_t l = strlen(models);
-            snprintf(models + l, sizeof models - l, "%s%s", l ? ", " : "", one);
-        }
-    }
-    snprintf(p.models, sizeof p.models, "%s", models);
+    /* models and machines: the ticked ones, and any written there that aren't shown (kept) */
+    ticked_list(p.models, sizeof p.models, e->mids, e->mcheck, e->n_models, e->p.models);
+    ticked_list(p.machines, sizeof p.machines, e->hosts, e->hcheck, e->n_hosts, e->p.machines);
     int lk = sx_dropdown_get(e->lora);
     if (lk > 0 && lk <= e->n_loras) {
         char trig[200];
@@ -532,6 +549,38 @@ void editor_close(const char *id)
     Editor *e = find(id);
     if (e)
         sys_dialog_close(e->d);
+}
+
+/* ---- the key for other machines (machines.c): made here, its line copied for authorized_keys ---- */
+static void key_show(Editor *e)
+{
+    char line[2100];
+    int have = machines_key_line(line, sizeof line);
+    sx_widget_show(e->key_make, !have);
+    sx_widget_show(e->key_copy, have);
+    sx_label_set(e->key_note, have ? "~/.ssh/aicove_machines_ed25519" : _("None yet: it reaches this machine only"));
+    sx_window_relayout(e->win);
+}
+
+static void key_make_clicked(SxWidget *w, void *data)
+{
+    (void) w;
+    Editor *e = data;
+    char why[400];
+    if (machines_key_make(why, sizeof why))
+        sys_dialog_status(e->d, why);
+    key_show(e);
+}
+
+static void key_copy_clicked(SxWidget *w, void *data)
+{
+    (void) w;
+    Editor *e = data;
+    char line[2100];
+    if (machines_key_line(line, sizeof line)) {
+        sx_clip_set(e->win->app, line, 0);
+        sys_dialog_status(e->d, _("Copied: its line for ~/.ssh/authorized_keys"));
+    }
 }
 
 /* ---- the sections: two columns like slynxsys's pages, everything in view ---- */
@@ -858,6 +907,32 @@ static void build(Editor *e)
     }
     form_on_resize(f, resized, e);
 
+    section(e, F_MACHINES, 0);
+    form_text(f, N_("The machines it may reach. Looking runs by itself; anything that changes something asks you "
+                    "first. Root: commands for you to run."));
+    {                               /* this one, then ~/.ssh/config's Hosts (as Settings → Machines lists them) */
+        static SshHost h[MAX_HOSTS - 1];
+        int n = remote_ssh_hosts(h, MAX_HOSTS - 1);
+        snprintf(e->hosts[e->n_hosts++], 64, "here");
+        for (int i = 0; i < n; i++)
+            if (strcmp(h[i].name, "here") && !strchr(h[i].name, ','))
+                snprintf(e->hosts[e->n_hosts++], 64, "%.63s", h[i].name);
+        for (int i = 0; i < e->n_hosts; i++) {
+            e->hcheck[i] = sx_check_new(win, i ? e->hosts[i] : _("This machine"), 0);
+            sx_widget_on_change(e->hcheck[i], touched, e);
+            form_wide(f, e->hcheck[i]);
+        }
+    }
+    e->key_make = sx_button_new(win, _("Make its key"), SX_BUTTON_NORMAL);
+    sx_widget_on_change(e->key_make, key_make_clicked, e);
+    e->key_copy = sx_button_new(win, _("Copy its line"), SX_BUTTON_NORMAL);
+    sx_widget_on_change(e->key_copy, key_copy_clicked, e);
+    e->key_note = sx_label_new(win, "", SX_LABEL_DIM);
+    SxWidget *kline[] = { e->key_make, e->key_copy, e->key_note };
+    form_line(f, _("Key"), kline, 3);
+    form_text(f, N_("One key for all personas, for the other machines. Its line goes into ~/.ssh/authorized_keys "
+                    "there; taken out again, it's shut out."));
+
     section(e, F_MODEL, 0);
     e->n_models = slynx_models(e->mids, e->mnames, MAX_MODELS);
     if (!e->n_models) {
@@ -945,5 +1020,6 @@ void editor_open(const char *id, void (*saved)(const char *old_id, const char *i
     e->revert = sys_dialog_button(e->d, N_("Revert"), SX_BUTTON_NORMAL, revert_clicked);
     e->save = sys_dialog_button(e->d, N_("Save"), SX_BUTTON_ACCENT, save_clicked);
     fill(e);
+    key_show(e);
     sys_dialog_ready(e->d);
 }

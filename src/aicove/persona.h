@@ -25,6 +25,8 @@ typedef struct {
     char lora[300];                 /* lora: its file and trigger word ("wizard.safetensors wizardwz"), "" none */
     char voice[96];                 /* voice: its voice profile (the voice server's, "Wizard1__en"), "" none */
     char files[8];                  /* files: read | write: what it may do with this machine's files ("" nothing) */
+    char machines[512];             /* machines: the ones it may reach ("here, box, server": here = this one,
+                                     * the rest Hosts in ~/.ssh/config), "" none */
     char *prompt;                   /* everything after the first empty line (malloc'd, never NULL) */
     PersonaSettings set;            /* the settings for every model */
     char *other;                    /* head lines it doesn't know (files: …), kept for saving (never NULL) */

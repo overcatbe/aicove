@@ -25,6 +25,7 @@
 #include "aitools.h"
 #include "knowledge.h"
 #include "files.h"
+#include "machines.h"
 #include "history.h"
 #include "stream.h"
 #include "never.h"
@@ -703,6 +704,17 @@ int job_run(const char *persona_id, const char *job_id)
         sx_json_set(req, "stream", sx_json_new_bool(0));
         SxJson *defs = aitools_defs(j.tools);
         SxJson *ft = files_tools(p.files);      /* this machine's files, as its "files:" says */
+        SxJson *mt = machines_tools(p.machines, 0);     /* its machines: looking only (nobody to say yes) */
+        if (mt) {
+            if (!defs)
+                defs = sx_json_new_array();
+            for (int i = 0; i < (int) sx_json_len(mt); i++) {
+                char *t = sx_json_write(sx_json_at(mt, i), 0);
+                sx_json_push(defs, t ? sx_json_parse(t, (size_t) -1, NULL) : sx_json_new_object());
+                free(t);
+            }
+            sx_json_free(mt);
+        }
         if (ft) {
             if (!defs)
                 defs = sx_json_new_array();
@@ -765,6 +777,10 @@ int job_run(const char *persona_id, const char *job_id)
                         free(message);
                     } else if (files_is_tool(name))
                         result = files_run(&p, name, args ? args : "{}");
+                    else if (machines_is_run(name))     /* nobody here to say yes */
+                        result = machines_refuse(&p, args ? args : "{}");
+                    else if (machines_is_tool(name))
+                        result = machines_look_now(&p, name, args ? args : "{}");
                     else if (knowledge_is_tool(name))
                         result = knowledge_run(&p, name, args ? args : "{}");
                     else

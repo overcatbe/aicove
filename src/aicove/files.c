@@ -404,6 +404,76 @@ static const char *never(const char *path, const Rules *r)
     return NULL;
 }
 
+/* "/x/y" in path as whole parts (a "/.ssh" in "/home/you/.ssh/known_hosts", not in "/a/.sshd") */
+static int has_parts(const char *path, const char *parts)
+{
+    size_t l = strlen(parts);
+    for (const char *at = strstr(path, parts); at; at = strstr(at + 1, parts))
+        if ((at == path || at[-1] == '/' || parts[0] == '/') && (at[l] == '/' || !at[l]))
+            return 1;
+    return 0;
+}
+
+const char *files_never_anywhere(const char *path)
+{
+    static const char *const MORE_DIRS[] = { "/etc/ssl/private", "/root", "/etc/openvpn", "/etc/wireguard", NULL };
+    static const char *const MORE_NAMES[] = { "*.ovpn", NULL };
+    static const char KEYS[] = "it is in a place that holds keys or passwords";
+    static const char NAME[] = "its name says it holds keys or passwords";
+    if (inside_list(path, MORE_DIRS))
+        return KEYS;
+    char seg[PATH_MAX];
+    for (int i = 0; NEVER_HOME[i]; i++) {
+        snprintf(seg, sizeof seg, "/%s", NEVER_HOME[i]);
+        if (has_parts(path, seg))
+            return KEYS;
+    }
+    if (!strncmp(path, "/proc/", 6)) {     /* single programs' files (their environment, memory) */
+        const char *q = path + 6;
+        size_t n = strcspn(q, "/");
+        int digits = n > 0;
+        for (size_t i = 0; i < n; i++)
+            digits = digits && q[i] >= '0' && q[i] <= '9';
+        if (digits || (n == 4 && !strncmp(q, "self", 4)) || (n == 11 && !strncmp(q, "thread-self", 11)))
+            return "the files of single running programs in /proc are not readable";
+    }
+    FilesAccess a;
+    files_access_load(&a);
+    List names = { 0 };
+    for (int i = 0; NEVER_NAMES[i]; i++)
+        add(&names, NEVER_NAMES[i]);
+    for (int i = 0; MORE_NAMES[i]; i++)
+        add(&names, MORE_NAMES[i]);
+    const char *why = NULL;
+    for (char *save = NULL, *l = strtok_r(a.never, "\n", &save); l && !why; l = strtok_r(NULL, "\n", &save)) {
+        if (!*sx_trim(l))
+            continue;
+        if (l[0] == '/')                   /* a place: there too */
+            why = inside_one(path, l) ? KEYS : NULL;
+        else if (l[0] == '~' && l[1] == '/') {      /* in a home folder: in any */
+            snprintf(seg, sizeof seg, "/%s", l + 2);
+            why = has_parts(path, seg) ? KEYS : NULL;
+        } else if (!strchr(l, '/'))
+            add(&names, l);
+    }
+    char copy[PATH_MAX];
+    snprintf(copy, sizeof copy, "%s", path);
+    for (char *save = NULL, *part = strtok_r(copy, "/", &save); part && !why; part = strtok_r(NULL, "/", &save)) {
+        char low[NAME_MAX + 1];
+        snprintf(low, sizeof low, "%s", part);
+        lower_ascii(low);
+        for (int i = 0; i < names.n && !why; i++) {
+            char pat[512];
+            snprintf(pat, sizeof pat, "%s", names.v[i]);
+            lower_ascii(pat);
+            if (!fnmatch(pat, low, 0))
+                why = NAME;
+        }
+    }
+    list_free(&names);
+    return why;
+}
+
 static char *readable_places(const Rules *r)
 {
     Buf b = { 0 };

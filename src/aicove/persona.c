@@ -11,6 +11,9 @@
  *     lora: wizard.safetensors wizardwz         its LoRA and trigger word: its face in pictures of it
  *     voice: Wizard1__en               its voice (a profile of the voice server): answers read aloud
  *     files: read                      this machine's files: read, or write (each change asks you first)
+ *     machines: here, box, server     the machines it may reach: here = this one, the others Hosts in
+ *                                      ~/.ssh/config (looking runs by itself, anything that changes
+ *                                      something asks you first)
  *                                      an empty line, then
  *     You are a historian …            the prompt, as long as it likes
  *
@@ -203,6 +206,9 @@ static const char *read_head(const char *text, Persona *p, PersonaSettings *s, B
                 used = 1;
             } else if (p && !strcmp(key, "files")) {
                 snprintf(p->files, sizeof p->files, "%s", !strcmp(value, "read") || !strcmp(value, "write") ? value : "");
+                used = 1;
+            } else if (p && !strcmp(key, "machines")) {
+                snprintf(p->machines, sizeof p->machines, "%s", value);
                 used = 1;
 
             } else if (persona_knob(key) >= 0) {
@@ -470,6 +476,11 @@ int persona_save(const Persona *p)
     if (*p->files) {
         put(&b, "files: ");
         put(&b, p->files);
+        put(&b, "\n");
+    }
+    if (*p->machines) {
+        put(&b, "machines: ");
+        put(&b, p->machines);
         put(&b, "\n");
     }
     put_settings(&b, &p->set);

@@ -31,6 +31,7 @@
 #include "longchat.h"
 #include "knowledge.h"
 #include "files.h"
+#include "machines.h"
 #include "writewin.h"
 #include "never.h"
 #include "app.h"
@@ -1609,6 +1610,21 @@ static void write_answer(int button, const char *text, int ticked, void *d)
     tool_done(files_commit(d, button == 1), A.write_note, NULL, NULL);
 }
 
+/* a machine tool is back (looking, or a command after your answer) */
+static void machine_done(char *result, void *data)
+{
+    (void) data;
+    tool_done(result, A.write_note, NULL, NULL);
+}
+
+/* your answer to a command on a machine (Stop meanwhile: no) */
+static void run_answer(int button, const char *text, int ticked, void *d)
+{
+    (void) text;
+    (void) ticked;
+    machines_go(A.app, d, button == 1 && !A.cancel, machine_done, NULL);
+}
+
 /* the next tool, or (all done) the model again with what they gave */
 static void next_call(void)
 {
@@ -1642,6 +1658,29 @@ static void next_call(void)
             }
             tool_done(files_run(&A.p[A.stream_of], name, a), note, NULL, NULL);
             free(note);
+            return;
+        }
+        if (machines_is_tool(name)) {       /* its machines: looking in the background, a command after your yes */
+            const char *a = args ? args : "{}";
+            char *note = machines_describe(name, a);
+            snprintf(A.write_note, sizeof A.write_note, "%s", note);
+            free(note);
+            if (machines_is_run(name)) {
+                char *answer, *title, *message;
+                MachinesRun *mr = machines_prepare(&A.p[A.stream_of], a, &answer, &title, &message);
+                if (!mr) {
+                    tool_done(answer, A.write_note, NULL, NULL);
+                    return;
+                }
+                static const char *const B[] = { N_("No"), N_("Yes, run it") };
+                const char *b[2] = { _(B[0]), _(B[1]) };
+                SxAskOpts o = { 0 };
+                sx_ask_full(A.app, A.win, title, message, b, 2, &o, run_answer, mr);
+                free(title);
+                free(message);
+                return;
+            }
+            machines_look(A.app, &A.p[A.stream_of], name, a, machine_done, NULL);
             return;
         }
         if (knowledge_is_tool(name)) {      /* its knowledge: here, at once */
@@ -1996,9 +2035,10 @@ static void join_content(SxJson *msg, SxJson *add)
 static SxJson *tools_for(int who)
 {
     /* as AIcove: the file tools (its "files:"), knowledge (when looked up), then web, pictures, voice */
-    SxJson *defs = files_tools(A.p[who].files), *parts[2] = { A.look_up ? knowledge_tools() : NULL,
+    SxJson *defs = files_tools(A.p[who].files), *parts[3] = { machines_tools(A.p[who].machines, 1),
+                                                              A.look_up ? knowledge_tools() : NULL,
                                                               aitools_defs(A.tools[who] & 7) };
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 3; k++) {
         if (!parts[k])
             continue;
         if (!defs)
@@ -2310,6 +2350,7 @@ static void send_message(void)
     }
     if (A.tooling) {                /* a tool runs: the answer ends when it's back */
         A.cancel = 1;
+        machines_stop();            /* a command on a machine: ended now */
         tell("%s", _("Stopping …"));
         return;
     }
@@ -2748,8 +2789,10 @@ static void stopall_clicked(SxWidget *w, void *d)
     (void) d;
     if (A.stream)
         stream_stop(A.stream);
-    if (A.tooling)
+    if (A.tooling) {
         A.cancel = 1;
+        machines_stop();
+    }
     A.start_next = -1;
     A.starting = -1;
     A.pending = 0;
@@ -3297,6 +3340,7 @@ static int on_key(SxWindow *w, KeySym ks, unsigned state, void *d)
     }
     if (ks == XK_Escape && A.tooling) {
         A.cancel = 1;
+        machines_stop();
         return 1;
     }
     if (ks == XK_Escape && A.bar && A.np && A.chosen) {

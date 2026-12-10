@@ -12,6 +12,9 @@ int files_is_tool(const char *name);
 int files_is_write(const char *name);           /* write_file, edit_file: asks you first */
 char *files_run(const Persona *p, const char *name, const char *arguments);   /* a reading one; malloc'd */
 char *files_describe(const char *name, const char *arguments);                /* one line for the chat */
+/* a path on another machine (or one given to a command): why it's off limits there, NULL fine. The
+ * never-list as here, wherever a home folder is, plus VPN keys (*.ovpn, /etc/openvpn, /etc/wireguard) */
+const char *files_never_anywhere(const char *path);
 
 /* a write: checked and made ready, or not (then *answer is what the model gets, malloc'd). Ready:
  * ask you with title and message (malloc'd), then files_commit with your answer */
