@@ -10,8 +10,9 @@
  *   machine_processes  what runs, busiest first (program names only: command lines can hold passwords)
  *   machine_read       a text file (from the top, or its end: logs) or a folder's list; the never-list
  *                      (files_never_anywhere) is checked on the path and on where its links lead
- *   machine_run        a command, as you: only after your yes, the exact command shown, and anything in
- *                      it that's on the never-list said
+ *   machine_run        a command, as you: only for a persona allowed to (machine-commands: ask; else
+ *                      it isn't offered and is refused), only after your yes, the exact command shown,
+ *                      and anything in it that's on the never-list said
  *
  * Looking runs by itself: fixed little sh scripts, what the model gives (a name, a path) goes in as
  * their arguments, never into the script. Other machines are reached with AIcove's own key for this only
@@ -792,6 +793,16 @@ MachinesRun *machines_prepare(const Persona *p, const char *arguments, char **an
     MachinesRun *r = calloc(1, sizeof *r);
     if (!r) {
         *answer = strdup("No memory.");
+        return NULL;
+    }
+    if (!p->machine_commands) {     /* Look only: no command, whatever the model asks */
+        SxJson *a = sx_json_parse(arguments && *arguments ? arguments : "{}", (size_t) -1, NULL);
+        log_call(p->name, sx_json_str_or(sx_json_get(a, "machine"), "?"), NAMES[T_RUN], "look only",
+                 sx_json_str_or(sx_json_get(a, "command"), ""));
+        sx_json_free(a);
+        *answer = strdup("Not allowed: you may only look at the machines, not run commands. Give the user the command "
+                         "instead.");
+        free(r);
         return NULL;
     }
     if (!prepare(p, "machine_run", arguments, &r->c, answer)) {

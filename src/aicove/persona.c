@@ -12,8 +12,8 @@
  *     voice: Wizard1__en               its voice (a profile of the voice server): answers read aloud
  *     files: read                      this machine's files: read, or write (each change asks you first)
  *     machines: here, box, server     the machines it may reach: here = this one, the others Hosts in
- *                                      ~/.ssh/config (looking runs by itself, anything that changes
- *                                      something asks you first)
+ *                                      ~/.ssh/config; it looks there, nothing more
+ *     machine-commands: ask            and runs commands there too, each one after your yes
  *                                      an empty line, then
  *     You are a historian …            the prompt, as long as it likes
  *
@@ -209,6 +209,9 @@ static const char *read_head(const char *text, Persona *p, PersonaSettings *s, B
                 used = 1;
             } else if (p && !strcmp(key, "machines")) {
                 snprintf(p->machines, sizeof p->machines, "%s", value);
+                used = 1;
+            } else if (p && !strcmp(key, "machine-commands")) {
+                p->machine_commands = !strcmp(value, "ask");
                 used = 1;
 
             } else if (persona_knob(key) >= 0) {
@@ -483,6 +486,8 @@ int persona_save(const Persona *p)
         put(&b, p->machines);
         put(&b, "\n");
     }
+    if (p->machine_commands)
+        put(&b, "machine-commands: ask\n");
     put_settings(&b, &p->set);
     put(&b, p->other ? p->other : "");
     put(&b, "\n");

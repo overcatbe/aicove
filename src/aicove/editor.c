@@ -70,6 +70,7 @@ struct Editor {
     char hosts[MAX_HOSTS][64];
     SxWidget *hcheck[MAX_HOSTS];
     SxWidget *key_make, *key_copy, *key_note;   /* AIcove's own key for the other machines */
+    SxWidget *mcommands;            /* Look only, or commands after your yes too */
     /* settings: for all models (0) or one (1 + its index); what's typed is kept per choice */
     SxWidget *scope, *knob[32];
     int shown;
@@ -284,6 +285,7 @@ static void fill(Editor *e)
         sx_dropdown_set(e->voice, pick);
     }
     sx_dropdown_set(e->files, !strcmp(p->files, "read") ? 1 : !strcmp(p->files, "write") ? 2 : 0);
+    sx_dropdown_set(e->mcommands, p->machine_commands ? 1 : 0);
     for (int m = 0; m < N_MEMORY; m++) {
         char *t = persona_memory_read(p, m);
         sx_code_set(e->memory[m], t ? t : "");
@@ -414,6 +416,7 @@ static int save(Editor *e)
     /* models and machines: the ticked ones, and any written there that aren't shown (kept) */
     ticked_list(p.models, sizeof p.models, e->mids, e->mcheck, e->n_models, e->p.models);
     ticked_list(p.machines, sizeof p.machines, e->hosts, e->hcheck, e->n_hosts, e->p.machines);
+    p.machine_commands = sx_dropdown_get(e->mcommands) == 1;
     int lk = sx_dropdown_get(e->lora);
     if (lk > 0 && lk <= e->n_loras) {
         char trig[200];
@@ -908,8 +911,8 @@ static void build(Editor *e)
     form_on_resize(f, resized, e);
 
     section(e, F_MACHINES, 0);
-    form_text(f, N_("The machines it may reach. Looking runs by itself; anything that changes something asks you "
-                    "first. Root: commands for you to run."));
+    form_text(f, N_("The machines it may reach. Looking runs by itself. Commands only when allowed below, each "
+                    "after your yes; root never (it gives you the command)."));
     {                               /* this one, then ~/.ssh/config's Hosts (as Settings → Machines lists them) */
         static SshHost h[MAX_HOSTS - 1];
         int n = remote_ssh_hosts(h, MAX_HOSTS - 1);
@@ -922,6 +925,12 @@ static void build(Editor *e)
             sx_widget_on_change(e->hcheck[i], touched, e);
             form_wide(f, e->hcheck[i]);
         }
+    }
+    {
+        const char *items[] = { _("Look only"), _("Look, and commands after your yes") };
+        e->mcommands = sx_dropdown_new(win, items, 2, 0);
+        sx_widget_on_change(e->mcommands, touched, e);
+        form_row(f, _("May"), e->mcommands);
     }
     e->key_make = sx_button_new(win, _("Make its key"), SX_BUTTON_NORMAL);
     sx_widget_on_change(e->key_make, key_make_clicked, e);

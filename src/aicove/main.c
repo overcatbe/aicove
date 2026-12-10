@@ -1615,6 +1615,13 @@ static void write_answer(int button, const char *text, int ticked, void *d)
     tool_done(files_commit(d, button == 1), A.write_note, NULL, NULL);
 }
 
+/* the command in the chat's line didn't run (refused, or your no) */
+static void not_run_note(void)
+{
+    size_t l = strlen(A.write_note);
+    snprintf(A.write_note + l, sizeof A.write_note - l, " %s", _("(not run)"));
+}
+
 /* a machine tool is back (looking, or a command after your answer) */
 static void machine_done(char *result, void *data)
 {
@@ -1627,7 +1634,10 @@ static void run_answer(int button, const char *text, int ticked, void *d)
 {
     (void) text;
     (void) ticked;
-    machines_go(A.app, d, button == 1 && !A.cancel, machine_done, NULL);
+    int yes = button == 1 && !A.cancel;
+    if (!yes)                       /* the chat's line says so */
+        not_run_note();
+    machines_go(A.app, d, yes, machine_done, NULL);
 }
 
 /* the next tool, or (all done) the model again with what they gave */
@@ -1674,6 +1684,7 @@ static void next_call(void)
                 char *answer, *title, *message;
                 MachinesRun *mr = machines_prepare(&A.p[A.stream_of], a, &answer, &title, &message);
                 if (!mr) {
+                    not_run_note();
                     tool_done(answer, A.write_note, NULL, NULL);
                     return;
                 }
@@ -2142,7 +2153,7 @@ static void join_content(SxJson *msg, SxJson *add)
 static SxJson *tools_for(int who)
 {
     /* as AIcove: the file tools (its "files:"), knowledge (when looked up), then web, pictures, voice */
-    SxJson *defs = files_tools(A.p[who].files), *parts[3] = { machines_tools(A.p[who].machines, 1),
+    SxJson *defs = files_tools(A.p[who].files), *parts[3] = { machines_tools(A.p[who].machines, A.p[who].machine_commands),
                                                               A.look_up ? knowledge_tools() : NULL,
                                                               aitools_defs(A.tools[who] & 7) };
     for (int k = 0; k < 3; k++) {
