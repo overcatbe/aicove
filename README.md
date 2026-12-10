@@ -102,8 +102,9 @@ complicated software platform.
   ones you accept) and can have knowledge: files of this machine it works from (Add… in its
   knowledge window).
 - **Personas**: a name, a face, a prompt, the models it likes, its own settings. It starts with
-  two: **Buddy**, a friendly assistant who doesn't make things up, and **Balthazar the
-  Unsupervised**, an ancient, grumpy and savage wizard.
+  three: **Buddy**, a friendly assistant who doesn't make things up, **Balthazar the
+  Unsupervised**, an ancient, grumpy and savage wizard, and **Scotty**, a Scottish chief engineer
+  who keeps an eye on your machines (he only looks; the commands are yours to run).
 - **Pictures and voice** (optional): pictures made by an image server (stable-diffusion.cpp's
   sd-server, or AUTOMATIC1111 / Forge), answers read aloud by a voice server
   ([voxcpm-voices](https://github.com/overcatbe/voxcpm-voices)). See below.
@@ -155,7 +156,7 @@ It installs `aicove`, its menu entry and icon, its icons (`/usr/share/aicove`), 
 it starts with and its man page (`man aicove`). It needs curl (every system has it) and, for other
 machines, ssh.
 
-The first start makes `~/AIcove` with Buddy and Balthazar in it. Settings → Models finds
+The first start makes `~/AIcove` with Buddy, Balthazar and Scotty in it. Settings → Models finds
 llama-server and your models by itself (`~/models`, `~/llama.cpp`, LM Studio's and llama.cpp's
 folders …), or **Find models…** gets one from Hugging Face; **+** adds a model, **▷** starts it.
 

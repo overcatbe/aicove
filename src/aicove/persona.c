@@ -24,7 +24,7 @@
  *   picture.png                        its face
  *
  * Lines it doesn't know are kept as they are when it saves. No persona at all: Buddy is
- * made: the personas slynx ships (<datadir>/slynx/aicove/personas: Buddy, Balthazar) are copied
+ * made: the personas slynx ships (<datadir>/slynx/aicove/personas: Buddy, Balthazar, Scotty) are copied
  * in, Buddy first in the bar (not installed: Buddy with a name only). */
 #define _GNU_SOURCE
 #include "persona.h"
