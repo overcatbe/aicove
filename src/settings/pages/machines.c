@@ -683,6 +683,35 @@ static void load(SysForm *f)
     fill();
 }
 
+/* The other AI tabs' first line: the other machines in use (their models and helpers are in these
+ * lists too), and the way to this tab, where + puts one in use: without it nobody finds out that
+ * other machines can be used at all */
+static void to_machines(SxWidget *w, void *d)
+{
+    (void) w;
+    (void) d;
+    sys_go("ai/machines");
+}
+
+void machines_line(SysForm *f)
+{
+    SxWindow *win = form_window(f);
+    char hosts[16][64], text[1200];
+    int n = remote_machines(hosts, 16);
+    if (!n) {
+        snprintf(text, sizeof text, "%s", _("Other machines: none in use."));
+    } else {
+        size_t l = (size_t) snprintf(text, sizeof text, "%s", _("Also from other machines:"));
+        for (int i = 0; i < n && l < sizeof text - 80; i++)
+            l += (size_t) snprintf(text + l, sizeof text - l, "%s 🖥 %s", i ? "," : "", hosts[i]);
+    }
+    SxWidget *what = sx_label_new(win, text, SX_LABEL_DIM);
+    SxWidget *go = sx_button_new(win, _("Machines…"), SX_BUTTON_NORMAL);
+    sx_widget_on_change(go, to_machines, NULL);
+    SxWidget *c[] = { go };
+    form_item(f, what, c, 1);
+}
+
 const SysPage page_machines = {
     .area = N_("AI"),
     /* TRANSLATORS: Settings → Machines: other computers AIcove uses */

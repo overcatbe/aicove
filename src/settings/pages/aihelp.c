@@ -287,6 +287,7 @@ static void build_kind(SysForm *f, const Kind *k)
     P.t = calloc(TOOL_MAX, sizeof *P.t);
     P.nt = tools_load(P.t, TOOL_MAX);
     form_full_width(f);
+    machines_line(f);
     form_group(f, G_NONE);
     form_heading(f, N_("such empty"));
     form_text(f, k->empty);

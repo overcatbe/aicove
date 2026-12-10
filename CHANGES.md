@@ -12,6 +12,9 @@
 - **Thinking isn't thrown away any more**: an answer that only thought (you pressed Stop, or the
   Length ran out while it was thinking) stays with its thinking, a short note and "answer again"
   under it. Your last message that got no answer has "answer again" too.
+- **Other machines are easy to find**: Models, Pictures, Voice and Search start with a line saying
+  which other machines are in use ("Also from other machines: 🖥 box") or "none in use", and a
+  Machines… button beside it. Machines stay off until you press + in that tab.
 
 ## 1.4
 

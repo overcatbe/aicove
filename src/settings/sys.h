@@ -146,6 +146,8 @@ pid_t sys_root(const char *const args[], const char *input, SxRunDone done, void
 /* how a root job went, in the usual words: "<ok>: <its last line>", "<failed>: no permission (…)",
  * "<failed> (<code>): <its last line>" */
 void sys_root_said(int code, const char *out, const char *ok, const char *failed, char *msg, size_t n);
+/* AI tabs: the other machines in use, and a button to Machines (pages/machines.c) */
+void machines_line(SysForm *f);
 void sys_go(const char *id);                        /* open another page (right after this event) */
 const char *sys_page_tab(void);                     /* the tab the page was asked for ("" none) */
 int sys_page_tab_index(const char *const *names, int n, int dflt);   /* its index in names, else dflt */
